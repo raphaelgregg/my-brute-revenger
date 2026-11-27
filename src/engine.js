@@ -79,7 +79,7 @@ function newBrute(name) {
     name, level: 1, xp: 0, victories: 0, losses: 0,
     hpStat: 12, strengthStat: 2, agilityStat: 2, speedStat: 2,
     weapons: [], skills: [], path: [], seed: ri(0, 1e9),
-    hue: ri(0, 359), skin: ri(0, SKIN_TONES.length - 1), hair: ri(0, 3), hairHue: ri(0, 359), outfit: ri(0, 3), accessory: weighted([[0, 5], [1, 2], [2, 2], [3, 1]]), fightsLeft: RULES.fightsPerDay, lastDay: today(), log: [],
+    hue: ri(0, 359), skin: ri(0, SKIN_TONES.length - 1), hair: ri(0, 5), hairHue: ri(0, 359), outfit: ri(0, 4), accessory: weighted([[0, 6], [1, 2], [2, 2], [3, 1], [4, 1], [5, 2]]), fightsLeft: RULES.fightsPerDay, lastDay: today(), log: [],
   };
   // distribui 3 pontos extras aleatórios
   for (let i = 0; i < RULES.startBonusPoints; i++) b[pick(['strengthStat', 'agilityStat', 'speedStat'])]++;

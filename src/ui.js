@@ -36,8 +36,8 @@ function paintBanner() {
   const l = $('#hl').getContext('2d'), r = $('#hr').getContext('2d');
   l.clearRect(0, 0, 300, 300); r.clearRect(0, 0, 300, 300);
   const b = cur() || DEMO;
-  drawFighter(l, 105, 292, b.hue, 1, 0, b, false, 0, 1.45);
-  drawFighter(r, 195, 292, MASCOT.hue, -1, 0, MASCOT, false, 0, 1.45);
+  drawFighter(l, 105, 292, b.hue, 1, 0, b, false, 0, 1.3);
+  drawFighter(r, 195, 292, MASCOT.hue, -1, 0, MASCOT, false, 0, 1.3);
 }
 const ICONS = {
   hp: '<svg viewBox="0 0 24 24"><path fill="#c0392b" stroke="#7b2a20" stroke-width="1.5" d="M12 21S3 14.5 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5C21 14.5 12 21 12 21z"/></svg>',
@@ -94,7 +94,7 @@ function viewCell() {
     </div></div>`;
   app.querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => go(e.dataset.go)));
   const pc = $('#portrait').getContext('2d');
-  viewLoop = () => { pc.clearRect(0, 0, 320, 300); drawFighter(pc, 125, 285, b.hue, 1, 0, b, false, 0, 1.25); };
+  viewLoop = () => { pc.clearRect(0, 0, 320, 300); drawFighter(pc, 125, 285, b.hue, 1, 0, b, false, 0, 1.2); };
   viewLoop();
   paintWeaponIcons(app);
 }
@@ -256,7 +256,6 @@ function viewRanking() {
 }
 
 // ---------- Personalização ----------
-const HAIR_NAMES = ['Careca', 'Curto', 'Espetado', 'Comprido'];
 function viewCustom() {
   const b = cur();
   app.innerHTML = `<div class="grid"><div class="card center"><canvas id="pv" width="300" height="240" style="max-width:300px"></canvas></div>
@@ -266,7 +265,7 @@ function viewCustom() {
       <p><label>Roupa <select id="c-outfit">${OUTFITS.map((n, i) => `<option value="${i}" ${(b.outfit ?? 0) === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>
       <p><label>Cor da roupa <input type="range" id="c-hue" min="0" max="359" value="${b.hue}"></label></p>
       <p><label>Acessório <select id="c-acc">${ACCESSORIES.map((n, i) => `<option value="${i}" ${(b.accessory ?? 0) === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>
-      <p>Cabelo<br><select id="c-hair">${HAIR_NAMES.map((n, i) => `<option value="${i}" ${b.hair === i ? 'selected' : ''}>${n}</option>`).join('')}</select></p>
+      <p>Cabelo<br><select id="c-hair">${HAIR_STYLES.map((n, i) => `<option value="${i}" ${b.hair === i ? 'selected' : ''}>${n}</option>`).join('')}</select></p>
       <p><label>Cor do cabelo <input type="range" id="c-hh" min="0" max="359" value="${b.hairHue}"></label></p>
       <div class="row"><button id="c-rand" class="ghost">Aleatório</button><button id="c-save">Salvar</button></div><p id="c-msg"></p></div></div>`;
   const draft = { outfit: b.outfit ?? 0, accessory: b.accessory ?? 0, hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
@@ -280,7 +279,7 @@ function viewCustom() {
   $('#c-acc').onchange = (e) => { draft.accessory = +e.target.value; paint(); };
   $('#c-hair').onchange = (e) => { draft.hair = +e.target.value; paint(); };
   $('#c-rand').onclick = () => {
-    draft.hue = ri(0, 359); draft.skin = ri(0, SKIN_TONES.length - 1); draft.hair = ri(0, 3); draft.hairHue = ri(0, 359); draft.outfit = ri(0, 3); draft.accessory = ri(0, 3);
+    draft.hue = ri(0, 359); draft.skin = ri(0, SKIN_TONES.length - 1); draft.hair = ri(0, HAIR_STYLES.length - 1); draft.hairHue = ri(0, 359); draft.outfit = ri(0, OUTFITS.length - 1); draft.accessory = ri(0, ACCESSORIES.length - 1);
     $('#c-outfit').value = draft.outfit; $('#c-acc').value = draft.accessory; $('#c-hue').value = draft.hue; $('#c-hh').value = draft.hairHue; $('#c-hair').value = draft.hair; paint();
   };
   $('#c-save').onclick = () => {
