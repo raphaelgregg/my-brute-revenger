@@ -25,13 +25,21 @@ Depois acesse http://localhost:8000.
 3. Vitória dá 2 XP e derrota 1 XP. Ao juntar XP suficiente, escolha entre duas opções de level-up (atributo, arma ou skill).
 4. Em **Célula** você vê atributos, armas, skills e histórico. **Novo bruto** cria outro personagem.
 
-O progresso fica no `localStorage` do navegador; limpar os dados do site apaga o save.
+5. **Personalizar**: troque nome, tom de pele, cor da roupa, cabelo e cor do cabelo, com pré-visualização.
+6. **Admin**: edite as regras do jogo (lutas por dia, XP, oponentes, dano, etc.), reponha lutas, exclua brutos e exporte/importe o save. Não há autenticação, pois o jogo roda só no navegador.
+
+## Onde os dados são salvos
+Tudo fica no `localStorage` do navegador (sem servidor):
+- `mybrute.v1`: brutos, bruto atual e oponentes
+- `mybrute.rules.v1`: regras definidas no Admin
+
+O save é por navegador e por endereço: `file://`, `localhost:8000` e outro navegador têm saves separados. Limpar os dados do site apaga tudo. Use **Admin > Exportar JSON** para fazer backup ou mover o save.
 
 ## Estrutura
 - `index.html` — página principal
 - `src/data.js` — armas e skills extraídas do bundle do HAR
 - `src/engine.js` — brutos, level-up e simulação de combate
-- `src/ui.js` / `src/style.css` — interface e replay em canvas
+- `src/ui.js` / `src/style.css` — interface, personalização, admin e replay em canvas
 
 ## Limitações
 Fórmulas de HP/XP e a matemática do combate são aproximações. Só parte das skills tem efeito implementado (ver `SKILL_INFO` em `src/engine.js`). Não há pets, clãs, torneios nem contas online. A arte é própria; os assets originais não foram copiados.

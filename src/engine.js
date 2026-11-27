@@ -1,5 +1,26 @@
 // Motor do jogo: brutos, level-up e simulação de combate (dados de src/data.js)
-const FIGHTS_PER_DAY = 6;
+// Regras do jogo (editáveis no painel Admin; salvas em localStorage 'mybrute.rules.v1')
+const RULES_KEY = 'mybrute.rules.v1';
+const DEFAULT_RULES = {
+  fightsPerDay: 6,      // lutas por dia
+  xpWin: 2,             // XP por vitória
+  xpLoss: 1,            // XP por derrota
+  xpBase: 1,            // XP p/ subir = xpBase + nível * xpPerLevel
+  xpPerLevel: 1,
+  opponentsShown: 4,    // oponentes listados na arena
+  opponentLevelRange: 1,// oponente tem nível do jogador ± este valor
+  maxWeapons: 6,        // máximo de armas por bruto
+  damageMultiplier: 1,  // multiplicador global de dano
+  startBonusPoints: 3,  // pontos aleatórios extras na criação
+};
+function loadRules() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(RULES_KEY)) || {}; } catch (e) { /* sem localStorage */ }
+  return { ...DEFAULT_RULES, ...saved };
+}
+let RULES = loadRules();
+function saveRules(r) { RULES = { ...DEFAULT_RULES, ...r }; try { localStorage.setItem(RULES_KEY, JSON.stringify(RULES)); } catch (e) { /* ignora */ } }
+const SKIN_TONES = ['#f6d7b8', '#e8b98f', '#c98f62', '#a06a45', '#6f4528', '#fbe6c8'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const ri = (a, b) => Math.floor(rnd(a, b + 1));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -46,7 +67,7 @@ const WEAPON_NAMES = {
 const skillName = (k) => (SKILL_INFO[k] ? SKILL_INFO[k][0] : k);
 const hasEffect = (k) => !!SKILL_INFO[k];
 
-const xpNeeded = (level) => level + 1; // aproximação do ritmo observado no HAR
+const xpNeeded = (level) => Math.max(1, Math.round(RULES.xpBase + level * RULES.xpPerLevel));
 const stats = (b) => ({
   hp: Math.round(50 + b.hpStat * 4 / 3),
   str: b.strengthStat, agi: b.agilityStat, spd: b.speedStat,
@@ -58,21 +79,21 @@ function newBrute(name) {
     name, level: 1, xp: 0, victories: 0, losses: 0,
     hpStat: 12, strengthStat: 2, agilityStat: 2, speedStat: 2,
     weapons: [], skills: [], path: [], seed: ri(0, 1e9),
-    hue: ri(0, 359), fightsLeft: FIGHTS_PER_DAY, lastDay: today(), log: [],
+    hue: ri(0, 359), skin: ri(0, SKIN_TONES.length - 1), hair: ri(0, 3), hairHue: ri(0, 359), fightsLeft: RULES.fightsPerDay, lastDay: today(), log: [],
   };
   // distribui 3 pontos extras aleatórios
-  for (let i = 0; i < 3; i++) b[pick(['strengthStat', 'agilityStat', 'speedStat'])]++;
+  for (let i = 0; i < RULES.startBonusPoints; i++) b[pick(['strengthStat', 'agilityStat', 'speedStat'])]++;
   return b;
 }
 function today() { return new Date().toISOString().slice(0, 10); }
-function refreshDaily(b) { if (b.lastDay !== today()) { b.lastDay = today(); b.fightsLeft = FIGHTS_PER_DAY; } }
+function refreshDaily(b) { if (b.lastDay !== today()) { b.lastDay = today(); b.fightsLeft = RULES.fightsPerDay; } }
 
 // Gera duas opções de level-up (como a "escolha de destino" do jogo)
 function levelUpChoices(b) {
   const make = () => {
     const kind = weighted([['stat', 5], ['weapon', 3], ['skill', 3]]);
     if (kind === 'weapon') {
-      const pool = Object.entries(WEAPONS).filter(([k]) => !b.weapons.includes(k) && b.weapons.length < 6);
+      const pool = Object.entries(WEAPONS).filter(([k]) => !b.weapons.includes(k) && b.weapons.length < RULES.maxWeapons);
       if (pool.length) return { kind, key: weighted(pool.map(([k, w]) => [k, w.odds])) };
     }
     if (kind === 'skill') {
@@ -107,7 +128,7 @@ function gainXP(b, n) { // devolve true se subiu de nível
 }
 
 function makeOpponent(player) {
-  const level = Math.max(1, player.level + ri(-1, 1));
+  const level = Math.max(1, player.level + ri(-RULES.opponentLevelRange, RULES.opponentLevelRange));
   const o = newBrute(pick(['FuryGoat', 'xUeki', 'vyakor4', 'Bruto', 'Mazinho', 'Hadouk', 'GrosBill', 'Ratinho', 'Kaboom', 'Titan', 'Zorg', 'Pirika']) + ri(1, 99));
   while (o.level < level) applyChoice(o, pick(levelUpChoices(o)));
   return o;
@@ -141,7 +162,7 @@ function strike(att, def, steps, depth = 0) {
   if (Math.random() < evade) { steps.push({ ...base, type: 'evade' }); return; }
   const blockC = Math.min(0.55, def.b.weapons.reduce((m, k) => Math.max(m, WEAPONS[k].block), 0) * 0.5 + (def.has('shield') ? 0.2 : 0));
   if (blockC > 0 && Math.random() < blockC) { steps.push({ ...base, type: 'block' }); return; }
-  let dmg = wd.damage * (0.8 + Math.random() * 0.4) * (1 + att.str * 0.08);
+  let dmg = wd.damage * (0.8 + Math.random() * 0.4) * (1 + att.str * 0.08) * RULES.damageMultiplier;
   if (w === 'fist' && att.has('martialArts')) dmg *= 2;
   if (w !== 'fist' && att.has('weaponsMaster')) dmg *= 1.15;
   if (att.has('hostility') && att.lastHitBy === def.name) dmg *= 1.25;
@@ -186,4 +207,4 @@ function simulate(playerBrute, oppBrute) {
   const winner = A.hp > 0 ? A : B.hp > 0 ? B : (Math.random() < 0.5 ? A : B);
   return { steps, winner: winner === A ? 'player' : 'opponent', a: { name: A.name, maxHp: A.maxHp }, b: { name: B.name, maxHp: B.maxHp } };
 }
-if (typeof module !== 'undefined') module.exports = { newBrute, simulate, makeOpponent, levelUpChoices, applyChoice, gainXP, xpNeeded, stats, refreshDaily, FIGHTS_PER_DAY };
+if (typeof module !== 'undefined') module.exports = { newBrute, simulate, makeOpponent, levelUpChoices, applyChoice, gainXP, xpNeeded, stats, refreshDaily, DEFAULT_RULES, saveRules, SKIN_TONES };

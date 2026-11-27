@@ -23,3 +23,11 @@ canvas { width:100%; max-width:640px; background:linear-gradient(#7fb0d4 0 55%,#
 .choice b { color:var(--accent); }
 .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .center { text-align:center; }
+select { padding:8px; border-radius:6px; border:2px solid var(--panel2); background:#1d130b; color:var(--ink); }
+.swatch { width:36px; height:36px; border:2px solid var(--panel2); padding:0; }
+.rules { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:12px; }
+.rules label { display:flex; flex-direction:column; gap:4px; }
+.note { background:#1d130b; border-left:4px solid var(--accent); padding:8px 12px; }
+table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px; border-bottom:1px solid var(--panel2); }
+.filebtn { display:inline-block; padding:8px 14px; border-radius:6px; font-weight:700; cursor:pointer; }
+label.ghost { background:var(--panel2); color:var(--ink); }
