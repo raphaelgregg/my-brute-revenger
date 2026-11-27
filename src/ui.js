@@ -109,7 +109,7 @@ function replay(pb, ob, res, win) {
     [[res.a.name, pb, 150], [res.b.name, ob, 490]].forEach(([n, br, x]) => {
       const s = side[n], atk = anim && anim.actor === n ? Math.sin(anim.p * Math.PI) * 50 * (s ? -1 : 1) : 0;
       const shake = hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0;
-      drawFighter(c, x + atk + shake, 270, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0);
+      drawFighter(c, x + atk + shake, 270, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n] || 0);
       c.fillStyle = '#1d130b'; c.fillRect(x - 60, 20, 120, 12); c.fillStyle = hp[n] / max[n] > 0.3 ? '#7ccf5a' : '#e0594a'; c.fillRect(x - 60, 20, 120 * Math.max(0, hp[n]) / max[n], 12);
       c.fillStyle = '#fff'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center'; c.fillText(`${n} ${Math.max(0, hp[n])}/${max[n]}`, x, 48);
     });
@@ -153,20 +153,24 @@ function viewCustom() {
     <div class="card"><h2 style="margin-top:0">Personalizar ${esc(b.name)}</h2>
       <p><label>Nome <input id="c-name" maxlength="16" value="${esc(b.name)}"></label></p>
       <p>Tom de pele<br><span id="c-skin" class="row">${SKIN_TONES.map((c, i) => `<button class="swatch" data-i="${i}" style="background:${c}" aria-label="Tom ${i + 1}"></button>`).join('')}</span></p>
+      <p><label>Roupa <select id="c-outfit">${OUTFITS.map((n, i) => `<option value="${i}" ${(b.outfit ?? 0) === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>
       <p><label>Cor da roupa <input type="range" id="c-hue" min="0" max="359" value="${b.hue}"></label></p>
+      <p><label>Acessório <select id="c-acc">${ACCESSORIES.map((n, i) => `<option value="${i}" ${(b.accessory ?? 0) === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>
       <p>Cabelo<br><select id="c-hair">${HAIR_NAMES.map((n, i) => `<option value="${i}" ${b.hair === i ? 'selected' : ''}>${n}</option>`).join('')}</select></p>
       <p><label>Cor do cabelo <input type="range" id="c-hh" min="0" max="359" value="${b.hairHue}"></label></p>
       <div class="row"><button id="c-rand" class="ghost">Aleatório</button><button id="c-save">Salvar</button></div><p id="c-msg"></p></div></div>`;
-  const draft = { hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
-  const paint = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 220, draft.hue, 1.3, 0, { ...b, ...draft }); };
+  const draft = { outfit: b.outfit ?? 0, accessory: b.accessory ?? 0, hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
+  const paint = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 225, draft.hue, 1.05, 0, { ...b, ...draft }); };
   paint();
   app.querySelectorAll('#c-skin button').forEach((e) => (e.onclick = () => { draft.skin = +e.dataset.i; paint(); }));
   $('#c-hue').oninput = (e) => { draft.hue = +e.target.value; paint(); };
   $('#c-hh').oninput = (e) => { draft.hairHue = +e.target.value; paint(); };
+  $('#c-outfit').onchange = (e) => { draft.outfit = +e.target.value; paint(); };
+  $('#c-acc').onchange = (e) => { draft.accessory = +e.target.value; paint(); };
   $('#c-hair').onchange = (e) => { draft.hair = +e.target.value; paint(); };
   $('#c-rand').onclick = () => {
-    draft.hue = ri(0, 359); draft.skin = ri(0, SKIN_TONES.length - 1); draft.hair = ri(0, 3); draft.hairHue = ri(0, 359);
-    $('#c-hue').value = draft.hue; $('#c-hh').value = draft.hairHue; $('#c-hair').value = draft.hair; paint();
+    draft.hue = ri(0, 359); draft.skin = ri(0, SKIN_TONES.length - 1); draft.hair = ri(0, 3); draft.hairHue = ri(0, 359); draft.outfit = ri(0, 3); draft.accessory = ri(0, 3);
+    $('#c-outfit').value = draft.outfit; $('#c-acc').value = draft.accessory; $('#c-hue').value = draft.hue; $('#c-hh').value = draft.hairHue; $('#c-hair').value = draft.hair; paint();
   };
   $('#c-save').onclick = () => {
     const name = $('#c-name').value.trim();
@@ -223,29 +227,6 @@ function viewAdmin() {
       state = d.state; if (d.rules) saveRules(d.rules); save(); nav(); viewAdmin(); msg('Save importado.');
     } catch (err) { msg('Arquivo inválido.'); }
   };
-}
-
-// Desenha um lutador simples (arte original) — cor derivada do matiz do bruto
-function drawFighter(c, x, y, hue, dir, p, b, dead) {
-  c.save(); c.translate(x, y); c.scale(dir, 1); if (dead) { c.rotate(-Math.PI / 2.2); c.translate(0, 20); }
-  const skin = b && b.skin != null ? SKIN_TONES[b.skin] : `hsl(${(hue % 40) + 15},60%,72%)`, cloth = `hsl(${hue},55%,45%)`, dark = `hsl(${hue},45%,25%)`;
-  const swing = Math.sin(p * Math.PI) * 1.2 - 0.4;
-  c.fillStyle = dark; c.fillRect(-16, -50, 12, 50); c.fillRect(4, -50, 12, 50);          // pernas
-  c.fillStyle = cloth; c.beginPath(); c.roundRect(-24, -118, 48, 72, 10); c.fill();      // tronco
-  c.fillStyle = skin; c.beginPath(); c.arc(0, -138, 20, 0, 7); c.fill();                 // cabeça
-  if (b && b.hair) {                                                                     // cabelo
-    c.fillStyle = `hsl(${b.hairHue ?? 30},50%,30%)`;
-    if (b.hair === 1) { c.beginPath(); c.arc(0, -142, 21, Math.PI, 0); c.fill(); }
-    else if (b.hair === 2) { for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * 8 - 5, -154); c.lineTo(i * 8, -176 + Math.abs(i) * 4); c.lineTo(i * 8 + 5, -154); c.fill(); } }
-    else { c.beginPath(); c.arc(0, -142, 22, Math.PI, 0); c.fill(); c.fillRect(-22, -142, 10, 40); }
-  }
-  c.fillStyle = '#111'; c.fillRect(6, -142, 4, 4);                                       // olho
-  c.save(); c.translate(22, -104); c.rotate(swing);                                      // braço de ataque
-  c.fillStyle = skin; c.fillRect(0, -6, 38, 12);
-  const w = b && b.weapons && b.weapons[0];
-  if (w) { c.strokeStyle = '#cfd8dc'; c.lineWidth = 6; c.beginPath(); c.moveTo(38, 0); c.lineTo(38 + 26 + WEAPONS[w].reach * 14, -6); c.stroke(); }
-  else { c.fillStyle = skin; c.beginPath(); c.arc(40, 0, 9, 0, 7); c.fill(); }
-  c.restore(); c.restore();
 }
 
 go('cell');

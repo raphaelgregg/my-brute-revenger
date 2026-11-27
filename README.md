@@ -25,7 +25,7 @@ Depois acesse http://localhost:8000.
 3. Vitória dá 2 XP e derrota 1 XP. Ao juntar XP suficiente, escolha entre duas opções de level-up (atributo, arma ou skill).
 4. Em **Célula** você vê atributos, armas, skills e histórico. **Novo bruto** cria outro personagem.
 
-5. **Personalizar**: troque nome, tom de pele, cor da roupa, cabelo e cor do cabelo, com pré-visualização.
+5. **Personalizar**: troque nome, tom de pele, roupa (camiseta, armadura, colete, túnica) e sua cor, acessório (faixa, óculos, elmo com chifres), cabelo e cor do cabelo, com pré-visualização.
 6. **Admin**: edite as regras do jogo (lutas por dia, XP, oponentes, dano, etc.), reponha lutas, exclua brutos e exporte/importe o save. Não há autenticação, pois o jogo roda só no navegador.
 
 ## Onde os dados são salvos
@@ -39,6 +39,7 @@ O save é por navegador e por endereço: `file://`, `localhost:8000` e outro nav
 - `index.html` — página principal
 - `src/data.js` — armas e skills extraídas do bundle do HAR
 - `src/engine.js` — brutos, level-up e simulação de combate
+- `src/sprite.js` — desenho dos lutadores e das armas em canvas
 - `src/ui.js` / `src/style.css` — interface, personalização, admin e replay em canvas
 
 ## Limitações
