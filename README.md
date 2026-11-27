@@ -2,6 +2,8 @@
 
 Recriação jogável (single-player, 100% no navegador) do LaBrute / My Brute, baseada na análise de um HAR de `brute.eternaltwin.org`.
 
+O visual segue o estilo de pergaminho do jogo original (banner com título, abas, painéis creme com bordas marrons), com arte e ícones próprios. As fontes vêm do Google Fonts; sem internet, o jogo usa fontes do sistema.
+
 ## Requisitos
 Apenas um navegador moderno (Chrome, Firefox, Edge, Safari). Não há dependências, build nem backend.
 

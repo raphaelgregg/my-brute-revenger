@@ -7,8 +7,15 @@
 <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
-<header><h1>My Brute <span>Revenger</span></h1><nav id="nav"></nav></header>
-<main id="app"></main>
+<div class="wrap">
+  <header class="banner">
+    <canvas id="hl" width="300" height="300"></canvas>
+    <div class="logo"><h1><span>MY</span><span>BRUTE</span></h1><p>Revenger · acerte as contas na arena!</p></div>
+    <canvas id="hr" width="300" height="300"></canvas>
+  </header>
+  <nav id="nav" class="tabs"></nav>
+  <main id="app"></main>
+</div>
 <script src="src/data.js"></script>
 <script src="src/engine.js"></script>
 <script src="src/sprite.js"></script>

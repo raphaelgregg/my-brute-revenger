@@ -12,20 +12,39 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const app = $('#app');
 let timers = [];
 
+let curView = 'cell';
 function nav() {
   const b = cur();
+  const tab = (v, label, extra = '') => `<button class="${extra} ${curView === v ? 'on' : ''}" data-go="${v}">${label}</button>`;
   $('#nav').innerHTML = b
-    ? `<button data-go="cell">Célula</button><button data-go="arena">Arena</button><button data-go="custom">Personalizar</button><button class="ghost" data-go="create">Novo bruto</button><button class="ghost" data-go="admin">Admin</button>` +
-      (state.brutes.length > 1 ? ` <select id="sel">${state.brutes.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)} (nv ${x.level})</option>`).join('')}</select>` : '')
-    : `<button data-go="cell">Jogo</button><button class="ghost" data-go="admin">Admin</button>`;
+    ? tab('cell', 'Célula') + tab('arena', 'Arena') + tab('custom', 'Personalizar') + tab('create', 'Novo bruto') + '<span class="sp"></span>' +
+      (state.brutes.length > 1 ? `<select id="sel">${state.brutes.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)} (nv ${x.level})</option>`).join('')}</select>` : '') + tab('admin', 'Admin')
+    : tab('cell', 'Jogo') + '<span class="sp"></span>' + tab('admin', 'Admin');
   $('#nav').querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => go(e.dataset.go)));
   const sel = $('#sel'); if (sel) sel.onchange = () => { state.current = sel.value; save(); go('cell'); };
 }
+// Banner do topo: o bruto atual à esquerda e um valentão à direita, como no original
+const MASCOT = { hue: 8, skin: 2, hair: 3, hairHue: 25, outfit: 1, accessory: 3, weapons: ['axe'] };
+const DEMO = { hue: 210, skin: 0, hair: 1, hairHue: 30, outfit: 0, accessory: 0, weapons: ['sword'] };
+function paintBanner() {
+  const l = $('#hl').getContext('2d'), r = $('#hr').getContext('2d');
+  l.clearRect(0, 0, 300, 300); r.clearRect(0, 0, 300, 300);
+  const b = cur() || DEMO;
+  drawFighter(l, 105, 292, b.hue, 1, 0, b, false, 0, 1.45);
+  drawFighter(r, 195, 292, MASCOT.hue, -1, 0, MASCOT, false, 0, 1.45);
+}
+const ICONS = {
+  hp: '<svg viewBox="0 0 24 24"><path fill="#c0392b" stroke="#7b2a20" stroke-width="1.5" d="M12 21S3 14.5 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5C21 14.5 12 21 12 21z"/></svg>',
+  str: '<svg viewBox="0 0 24 24"><path fill="#f0a33a" stroke="#8a5413" stroke-width="1.5" d="M5 14l4-9h6l4 9-3 5H8z"/><path fill="#8a5413" d="M9 14h6v2H9z"/></svg>',
+  agi: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="#8cc3ee" stroke="#2b5f8e" stroke-width="1.5"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="#2b5f8e" stroke-width="1.5"/><circle cx="12" cy="12" r="1.6" fill="#2b5f8e"/></svg>',
+  spd: '<svg viewBox="0 0 24 24"><path fill="#c4a0ea" stroke="#5b3a8a" stroke-width="1.5" d="M13 2L5 13h6l-1 9 9-12h-6z"/></svg>',
+  time: '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px"><circle cx="12" cy="12" r="9" fill="#fffdea" stroke="#634e33" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="#634e33" stroke-width="2" stroke-linecap="round"/></svg>',
+};
 function go(view) {
   timers.forEach(clearTimeout); timers = [];
   const b = cur();
   if (b) refreshDaily(b);
-  nav();
+  curView = view; nav(); paintBanner();
   if (view === 'admin') return viewAdmin();
   if (view === 'create' || !b) return viewCreate();
   if (view === 'custom') return viewCustom();
@@ -44,30 +63,42 @@ function viewCreate() {
   };
 }
 
-function statRow(label, val, extra = '') { return `<span>${label}</span><div class="bar"><i style="width:${Math.min(100, val * 3)}%"></i></div><b>${val}${extra}</b>`; }
+const STAT_MAX = { hp: 160, str: 16, agi: 16, spd: 16 };
+function statRow(key, label, val) { return `<span>${ICONS[key]}</span><span>${label}</span><div class="bar ${key}"><i style="width:${Math.min(100, (val / STAT_MAX[key]) * 100)}%"></i></div><b>${val}</b>`; }
+const skillTile = (k) => `<div class="tile sk ${SKILLS[k] ? SKILLS[k].type : 'passive'}" title="${esc(skillName(k) + (SKILL_INFO[k] ? ' — ' + SKILL_INFO[k][1] : ''))}">${esc(skillName(k).split(' ').map((w) => w[0]).join('').slice(0, 2))}</div>`;
+const weaponTile = (w) => `<div class="tile" title="${esc(WEAPON_NAMES[w] || w)}"><canvas width="88" height="88" data-w="${w}"></canvas></div>`;
+const logIcon = { win: '✓', lose: '✗', up: '▲' };
 function viewCell() {
   const b = cur(), s = stats(b), need = xpNeeded(b.level);
-  app.innerHTML = `<div class="grid">
-    <div class="card"><canvas id="portrait" width="300" height="220" style="max-width:300px"></canvas></div>
-    <div class="card"><h2 style="margin-top:0">${esc(b.name)} <small>nível ${b.level}</small></h2>
-      <div class="stats">${statRow('Vida', s.hp)}${statRow('Força', s.str)}${statRow('Agilidade', s.agi)}${statRow('Velocidade', s.spd)}</div>
-      <p>XP ${b.xp}/${need}</p><div class="bar xp"><i style="width:${(b.xp / need) * 100}%"></i></div>
-      <p>Vitórias <b>${b.victories}</b> · Derrotas <b>${b.losses}</b> · Lutas restantes hoje <b>${b.fightsLeft}</b></p></div></div>
-    <div class="card"><h3>Armas</h3>${b.weapons.map((w) => `<span class="tag">${WEAPON_NAMES[w] || w}</span>`).join('') || '<span class="tag dim">Apenas punhos</span>'}
-      <h3>Skills</h3>${b.skills.map((k) => `<span class="tag" title="${esc(SKILL_INFO[k] ? SKILL_INFO[k][1] : '')}">${skillName(k)}</span>`).join('') || '<span class="tag dim">Nenhuma ainda</span>'}</div>
-    <div class="card"><h3>Histórico</h3><div class="log">${b.log.slice(0, 30).map((l) => `<div class="${l.cls}">${esc(l.text)}</div>`).join('') || 'Sem lutas ainda.'}</div></div>`;
-  drawFighter($('#portrait').getContext('2d'), 150, 180, b.hue, 1.2, 0, b);
+  app.innerHTML = `<div class="cellgrid">
+    <div>
+      <div class="card"><div class="nameplate"><div class="lvl" title="Nível">${b.level}</div><h2>${esc(b.name)}</h2></div>
+        <div class="stage"><canvas id="portrait" width="320" height="300"></canvas></div>
+        <div class="row" style="margin-top:12px;justify-content:center"><button class="big" data-go="arena">Para a arena!</button><button class="ghost" data-go="custom">Personalizar</button></div></div>
+    </div>
+    <div>
+      <div class="card"><h3>Atributos</h3>
+        <div class="stats">${statRow('hp', 'Vida', s.hp)}${statRow('str', 'Força', s.str)}${statRow('agi', 'Agilidade', s.agi)}${statRow('spd', 'Velocidade', s.spd)}</div>
+        <p style="margin:12px 0 4px">Experiência <b>${b.xp}/${need}</b></p><div class="bar xp"><i style="width:${Math.min(100, (b.xp / need) * 100)}%"></i></div>
+        <div class="chips"><span class="chip">Vitórias <b>${b.victories}</b></span><span class="chip">Derrotas <b>${b.losses}</b></span><span class="chip">${ICONS.time} Lutas hoje <b>${b.fightsLeft}</b></span></div></div>
+      <div class="card"><h3>Armas</h3><div class="tiles">${b.weapons.map(weaponTile).join('') || '<span class="empty-note">Só os punhos, por enquanto.</span>'}</div>
+        <h3>Habilidades</h3><div class="tiles">${b.skills.map(skillTile).join('') || '<span class="empty-note">Nenhuma ainda. Suba de nível para escolher.</span>'}</div></div>
+      <div class="card"><h3>Histórico</h3><div class="log">${b.log.slice(0, 30).map((l) => { const k = l.kind || l.cls; return `<div class="entry ${k}"><span class="ic">${logIcon[k] || '•'}</span><span>${esc(l.text)}</span></div>`; }).join('') || 'Sem lutas ainda.'}</div></div>
+    </div></div>`;
+  app.querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => go(e.dataset.go)));
+  drawFighter($('#portrait').getContext('2d'), 125, 285, b.hue, 1, 0, b, false, 0, 1.25);
+  paintWeaponIcons(app);
 }
 
 function viewLevelUp() {
   const b = cur(); const ch = (b._choices ||= levelUpChoices(b)); save();
   const label = (o) => o.kind === 'stat' ? `+${o.amount} ${{ hpStat: 'Vida', strengthStat: 'Força', agilityStat: 'Agilidade', speedStat: 'Velocidade' }[o.key]}`
-    : o.kind === 'weapon' ? `Arma: ${WEAPON_NAMES[o.key]}` : `Skill: ${skillName(o.key)} — ${SKILL_INFO[o.key][1]}`;
-  app.innerHTML = `<div class="card"><h2>${esc(b.name)} subiu para o nível ${b.level + 1}!</h2><p>Escolha seu destino:</p>
-    ${ch.map((o, i) => `<button class="choice" data-i="${i}"><b>${i ? 'Direita' : 'Esquerda'}</b><br>${label(o)}</button>`).join('')}</div>`;
+    : o.kind === 'weapon' ? `Arma: ${WEAPON_NAMES[o.key]}` : `Habilidade: ${skillName(o.key)}<br><small>${SKILL_INFO[o.key][1]}</small>`;
+  app.innerHTML = `<div class="card center"><div class="lvl" style="margin:0 auto 6px;width:62px;height:62px;font-size:1.8rem">${b.level + 1}</div><h2 style="margin-top:0">${esc(b.name)} subiu de nível!</h2><p>Escolha seu destino:</p>
+    <div class="destiny">${ch.map((o, i) => `<button class="choice" data-i="${i}"><b>${i ? 'Direita' : 'Esquerda'}</b>${label(o)}</button>`).join('')}</div></div>`;
   app.querySelectorAll('.choice').forEach((e) => (e.onclick = () => {
-    applyChoice(b, ch[+e.dataset.i]); delete b._choices;
-    b.log.unshift({ cls: 'win', text: `Subiu para o nível ${b.level}: ${label(ch[+e.dataset.i])}` }); save(); go('cell');
+    const pick = ch[+e.dataset.i]; applyChoice(b, pick); delete b._choices;
+    b.log.unshift({ cls: 'win', kind: 'up', text: `Nível ${b.level}: ${label(pick).replace(/<[^>]+>/g, ' — ').replace(/ — $/, '')}` }); save(); go('cell');
   }));
 }
 
@@ -76,11 +107,15 @@ function viewArena() {
   if (!state.opponents.length || state.opponentsFor !== b.id + today() + b.level) {
     state.opponents = Array.from({ length: RULES.opponentsShown }, () => makeOpponent(b)); state.opponentsFor = b.id + today() + b.level; save();
   }
-  app.innerHTML = `<div class="card"><h2>Arena</h2><p>Lutas restantes hoje: <b>${b.fightsLeft}</b></p>
-    <div class="grid">${state.opponents.map((o, i) => `<div class="card" style="background:var(--panel2)"><b>${esc(o.name)}</b> nível ${o.level}
-      <div>${o.weapons.map((w) => `<span class="tag">${WEAPON_NAMES[w]}</span>`).join('')}</div>
-      <button data-i="${i}" ${b.fightsLeft ? '' : 'disabled'}>Lutar</button></div>`).join('')}</div></div>
+  app.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Arena</h2><span class="chip">${ICONS.time} Lutas restantes hoje <b>${b.fightsLeft}</b></span></div>
+    <p>Escolha um adversário. O combate é automático!</p>
+    <div class="grid">${state.opponents.map((o, i) => `<div class="foe"><canvas width="260" height="260" data-foe="${i}"></canvas>
+      <div class="nameplate"><div class="lvl">${o.level}</div><h3>${esc(o.name)}</h3></div>
+      <div class="tiles">${o.weapons.map(weaponTile).join('') || '<span class="empty-note">Punhos</span>'}</div>
+      <button data-i="${i}" ${b.fightsLeft ? '' : 'disabled'}>Lutar!</button></div>`).join('') || '<p>Sem adversários disponíveis.</p>'}</div></div>
     <div class="card" id="fightbox" hidden><canvas id="cv" width="640" height="320"></canvas><div class="log" id="flog" style="margin-top:10px"></div><div id="result" class="center"></div></div>`;
+  app.querySelectorAll('canvas[data-foe]').forEach((cv) => { const o = state.opponents[+cv.dataset.foe]; drawFighter(cv.getContext('2d'), 130, 250, o.hue, -1, 0, o, false, 0, 1.05); });
+  paintWeaponIcons(app);
   app.querySelectorAll('button[data-i]').forEach((e) => (e.onclick = () => startFight(+e.dataset.i)));
 }
 
@@ -89,13 +124,26 @@ function startFight(i) {
   b.fightsLeft--; state.opponents.splice(i, 1);
   const res = simulate(b, o), win = res.winner === 'player';
   const gain = win ? RULES.xpWin : RULES.xpLoss; b.xp += gain; win ? b.victories++ : b.losses++;
-  b.log.unshift({ cls: win ? 'win' : 'lose', text: `${win ? 'Vitória' : 'Derrota'} contra ${o.name} (nv ${o.level}) +${gain} XP` });
+  b.log.unshift({ cls: win ? 'win' : 'lose', kind: win ? 'win' : 'lose', text: `${win ? 'Vitória' : 'Derrota'} contra ${o.name} (nv ${o.level}) +${gain} XP` });
   save();
   app.querySelectorAll('button[data-i]').forEach((e) => (e.disabled = true));
   $('#fightbox').hidden = false; $('#fightbox').scrollIntoView({ behavior: 'smooth' });
   replay(b, o, res, win);
 }
 
+// Cenário da luta: céu, plateia, muro de pedra e areia
+const CROWD = Array.from({ length: 46 }, (_, i) => ({ x: 8 + i * 14 + (i % 3) * 3, h: (i * 53) % 360, y: 118 + (i % 2) * 9 }));
+function paintArena(c) {
+  const sky = c.createLinearGradient(0, 0, 0, 190); sky.addColorStop(0, '#9fcbe6'); sky.addColorStop(1, '#f3e6b8');
+  c.fillStyle = sky; c.fillRect(0, 0, 640, 190);
+  CROWD.forEach((p) => { c.fillStyle = `hsl(${p.h},45%,45%)`; c.beginPath(); c.arc(p.x, p.y, 6, 0, 7); c.fill(); c.fillStyle = '#e6c9a0'; c.beginPath(); c.arc(p.x, p.y - 9, 5, 0, 7); c.fill(); });
+  const wall = c.createLinearGradient(0, 150, 0, 205); wall.addColorStop(0, '#b5a58a'); wall.addColorStop(1, '#8c7c63');
+  c.fillStyle = wall; c.fillRect(0, 150, 640, 52);
+  c.strokeStyle = 'rgba(60,45,30,.35)'; c.lineWidth = 2;
+  for (let x = 0; x < 640; x += 64) { c.strokeRect(x, 150, 64, 26); c.strokeRect(x + 32, 176, 64, 26); }
+  const sand = c.createLinearGradient(0, 200, 0, 320); sand.addColorStop(0, '#dcc08a'); sand.addColorStop(1, '#c4a265');
+  c.fillStyle = sand; c.fillRect(0, 200, 640, 120);
+}
 function replay(pb, ob, res, win) {
   const cv = $('#cv'), c = cv.getContext('2d'), logEl = $('#flog'); logEl.innerHTML = ''; $('#result').innerHTML = '';
   const hp = { [res.a.name]: res.a.maxHp, [res.b.name]: res.b.maxHp };
@@ -105,15 +153,15 @@ function replay(pb, ob, res, win) {
   const msg = { evade: 'esquivou', block: 'bloqueou', hit: '', crit: 'CRÍTICO', counter: 'contra-ataca', combo: 'combo', heal: 'curou', regen: 'regenerou' };
   const draw = () => {
     c.clearRect(0, 0, 640, 320);
-    c.fillStyle = '#7fb0d4'; c.fillRect(0, 0, 640, 190); c.fillStyle = '#c9a46a'; c.fillRect(0, 190, 640, 130);
+    paintArena(c);
     [[res.a.name, pb, 150], [res.b.name, ob, 490]].forEach(([n, br, x]) => {
       const s = side[n], atk = anim && anim.actor === n ? Math.sin(anim.p * Math.PI) * 50 * (s ? -1 : 1) : 0;
       const shake = hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0;
       drawFighter(c, x + atk + shake, 270, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n] || 0);
       c.fillStyle = '#1d130b'; c.fillRect(x - 60, 20, 120, 12); c.fillStyle = hp[n] / max[n] > 0.3 ? '#7ccf5a' : '#e0594a'; c.fillRect(x - 60, 20, 120 * Math.max(0, hp[n]) / max[n], 12);
-      c.fillStyle = '#fff'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center'; c.fillText(`${n} ${Math.max(0, hp[n])}/${max[n]}`, x, 48);
+      c.font = 'bold 14px Acme, sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#3a2410'; c.lineJoin = 'round'; const tx = `${n} ${Math.max(0, hp[n])}/${max[n]}`; c.strokeText(tx, x, 48); c.fillStyle = '#fff'; c.fillText(tx, x, 48);
     });
-    if (fx) { c.fillStyle = fx.color; c.font = 'bold 22px sans-serif'; c.fillText(fx.text, fx.x, fx.y - fx.p * 40); }
+    if (fx) { c.font = 'bold 26px Lilita One, sans-serif'; c.lineWidth = 5; c.strokeStyle = '#3a2410'; c.strokeText(fx.text, fx.x, fx.y - fx.p * 40); c.fillStyle = fx.color; c.fillText(fx.text, fx.x, fx.y - fx.p * 40); }
   };
   draw();
   const step = (idx) => {
@@ -137,7 +185,7 @@ function replay(pb, ob, res, win) {
   };
   const finish = () => {
     draw();
-    $('#result').innerHTML = `<h2 class="${win ? 'win' : 'lose'}" style="color:var(${win ? '--good' : '--bad'})">${win ? 'Vitória!' : 'Derrota…'}</h2>
+    $('#result').innerHTML = `<div class="verdict ${win ? 'win' : 'lose'}">${win ? 'Vitória!' : 'Derrota…'}</div>
       <button id="cont">Continuar</button>`;
     $('#cont').onclick = () => go(pb.xp >= xpNeeded(pb.level) ? 'cell' : 'arena');
   };
@@ -160,7 +208,7 @@ function viewCustom() {
       <p><label>Cor do cabelo <input type="range" id="c-hh" min="0" max="359" value="${b.hairHue}"></label></p>
       <div class="row"><button id="c-rand" class="ghost">Aleatório</button><button id="c-save">Salvar</button></div><p id="c-msg"></p></div></div>`;
   const draft = { outfit: b.outfit ?? 0, accessory: b.accessory ?? 0, hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
-  const paint = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 225, draft.hue, 1.05, 0, { ...b, ...draft }); };
+  const paint = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 232, draft.hue, 1, 0, { ...b, ...draft }, false, 0, 1.1); };
   paint();
   app.querySelectorAll('#c-skin button').forEach((e) => (e.onclick = () => { draft.skin = +e.dataset.i; paint(); }));
   $('#c-hue').oninput = (e) => { draft.hue = +e.target.value; paint(); };

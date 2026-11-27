@@ -49,7 +49,7 @@ function drawWeapon(c, name) {
 
 // b: bruto (hue, skin, hair, hairHue, outfit, accessory, weapons). p: 0..1 progresso do ataque.
 // state: 'idle' | 'hurt' | 'dead'. dir: 1 = olha para a direita, -1 = esquerda.
-function drawFighter(c, x, y, hue, dir, p, b, dead, flash) {
+function drawFighter(c, x, y, hue, dir, p, b, dead, flash, sc = 1) {
   b = b || {};
   const skin = b.skin != null ? SKIN_TONES[b.skin] : hsl((hue % 40) + 15, 60, 72);
   const skinDark = `rgba(80,40,10,.25)`;
@@ -60,7 +60,7 @@ function drawFighter(c, x, y, hue, dir, p, b, dead, flash) {
   const w = b.weapons && b.weapons[0];
   const lunge = attacking ? Math.sin(p * Math.PI) : 0;
 
-  c.save(); c.translate(x, y); c.scale(dir, 1);
+  c.save(); c.translate(x, y); c.scale(dir * sc, sc);
   // sombra
   c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(0, 2, 38, 8, 0, 0, 7); c.fill();
   if (dead) { c.translate(78, 0); c.rotate(-Math.PI / 2.1); c.translate(0, 18); }
@@ -155,4 +155,12 @@ function drawFighter(c, x, y, hue, dir, p, b, dead, flash) {
   c.fillStyle = skin; c.beginPath(); c.arc(0, 0, 8.5, 0, 7); c.fill(); c.strokeStyle = skinDark; c.lineWidth = 1.5; c.stroke();
   c.restore();
   c.restore();
+}
+
+// Ícones de arma (canvas[data-w]) dentro de um container
+function paintWeaponIcons(root) {
+  root.querySelectorAll('canvas[data-w]').forEach((cv) => {
+    const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
+    c.save(); c.translate(10, 64); c.rotate(-0.45); c.scale(0.72, 0.72); drawWeapon(c, cv.dataset.w); c.restore();
+  });
 }
