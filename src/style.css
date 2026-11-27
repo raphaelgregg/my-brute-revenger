@@ -1,0 +1,25 @@
+:root { --bg:#2b1d12; --panel:#4a3320; --panel2:#5c4129; --ink:#f6e7c8; --accent:#e8a33d; --good:#7ccf5a; --bad:#e0594a; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,sans-serif; }
+header { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; padding:12px 16px; background:#1d130b; border-bottom:3px solid var(--accent); }
+h1 { margin:0; font-size:1.4rem; letter-spacing:.04em; } h1 span { color:var(--accent); }
+nav button { margin-right:6px; }
+main { max-width:960px; margin:0 auto; padding:16px; }
+button { background:var(--accent); color:#2b1d12; border:0; border-radius:6px; padding:8px 14px; font-weight:700; cursor:pointer; }
+button:hover:not(:disabled) { filter:brightness(1.1); } button:disabled { opacity:.45; cursor:not-allowed; }
+button.ghost { background:var(--panel2); color:var(--ink); }
+input { padding:8px; border-radius:6px; border:2px solid var(--panel2); background:#1d130b; color:var(--ink); }
+.card { background:var(--panel); border-radius:10px; padding:16px; margin-bottom:16px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+.stats { display:grid; grid-template-columns:auto 1fr auto; gap:4px 10px; align-items:center; }
+.bar { height:10px; background:#1d130b; border-radius:5px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--good); transition:width .3s; }
+.bar.xp i { background:var(--accent); }
+.tag { display:inline-block; background:var(--panel2); border-radius:12px; padding:2px 10px; margin:2px; font-size:.85rem; }
+.tag.dim { opacity:.6; }
+canvas { width:100%; max-width:640px; background:linear-gradient(#7fb0d4 0 55%,#c9a46a 55%); border-radius:10px; display:block; margin:0 auto; }
+.log { max-height:200px; overflow:auto; font-size:.9rem; background:#1d130b; padding:8px; border-radius:6px; }
+.log .win { color:var(--good); } .log .lose { color:var(--bad); }
+.choice { text-align:left; width:100%; background:var(--panel2); color:var(--ink); padding:14px; margin-bottom:10px; }
+.choice b { color:var(--accent); }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.center { text-align:center; }
