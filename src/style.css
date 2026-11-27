@@ -124,3 +124,10 @@ canvas { width: 100%; max-width: 640px; display: block; margin: 0 auto; backgrou
 .rules label { display: flex; flex-direction: column; gap: 4px; }
 .note { background: var(--paper-hi); border-left: 5px solid var(--orange); padding: 8px 12px; border-radius: 6px; }
 table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--paper-dk); }
+
+.fightctl { justify-content: flex-end; margin-bottom: 8px; }
+.fightctl button { padding: 4px 12px; font-size: .9rem; }
+table.rank td, table.rank th { padding: 6px 8px; } table.rank tr.own { background: var(--paper-hi); } table.rank tr.me { background: #fff3b8; font-weight: 700; outline: 2px solid var(--orange); }
+.pos { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--paper-dk); font: 400 .95rem var(--display); }
+.pos.p1 { background: #f3c93a; } .pos.p2 { background: #cfd5da; } .pos.p3 { background: #d99a5b; }
+#snd { padding: 6px 12px; font-size: .9rem; }

@@ -60,7 +60,8 @@ function drawFighter(c, x, y, hue, dir, p, b, dead, flash, sc = 1) {
   const w = b.weapons && b.weapons[0];
   const lunge = attacking ? Math.sin(p * Math.PI) : 0;
 
-  c.save(); c.translate(x, y); c.scale(dir * sc, sc);
+  const breath = dead ? 0 : Math.sin(performance.now() / 380 + (b.seed || 0)) * 0.012;
+  c.save(); c.translate(x, y); c.scale(dir * sc, sc * (1 + breath));
   // sombra
   c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(0, 2, 38, 8, 0, 0, 7); c.fill();
   if (dead) { c.translate(78, 0); c.rotate(-Math.PI / 2.1); c.translate(0, 18); }

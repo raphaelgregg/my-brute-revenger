@@ -12,15 +12,21 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const app = $('#app');
 let timers = [];
 
-let curView = 'cell';
+let curView = 'cell', viewLoop = null, lastFrame = 0;
+function frame(now) { // laço único de animação (banner + tela atual), ~30 fps
+  requestAnimationFrame(frame);
+  if (now - lastFrame < 33) return; lastFrame = now;
+  paintBanner(); if (viewLoop) viewLoop(now);
+}
 function nav() {
   const b = cur();
   const tab = (v, label, extra = '') => `<button class="${extra} ${curView === v ? 'on' : ''}" data-go="${v}">${label}</button>`;
   $('#nav').innerHTML = b
-    ? tab('cell', 'Célula') + tab('arena', 'Arena') + tab('custom', 'Personalizar') + tab('create', 'Novo bruto') + '<span class="sp"></span>' +
-      (state.brutes.length > 1 ? `<select id="sel">${state.brutes.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)} (nv ${x.level})</option>`).join('')}</select>` : '') + tab('admin', 'Admin')
+    ? tab('cell', 'Célula') + tab('arena', 'Arena') + tab('ranking', 'Ranking') + tab('custom', 'Personalizar') + tab('create', 'Novo bruto') + '<span class="sp"></span>' +
+      (state.brutes.length > 1 ? `<select id="sel">${state.brutes.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)} (nv ${x.level})</option>`).join('')}</select>` : '') + `<button class="ghost" id="snd" title="Efeitos sonoros">Som: ${Sfx.muted ? 'off' : 'on'}</button>` + tab('admin', 'Admin')
     : tab('cell', 'Jogo') + '<span class="sp"></span>' + tab('admin', 'Admin');
-  $('#nav').querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => go(e.dataset.go)));
+  $('#nav').querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => { Sfx.play('click'); go(e.dataset.go); }));
+  const snd = $('#snd'); if (snd) snd.onclick = () => { Sfx.toggle(); nav(); };
   const sel = $('#sel'); if (sel) sel.onchange = () => { state.current = sel.value; save(); go('cell'); };
 }
 // Banner do topo: o bruto atual à esquerda e um valentão à direita, como no original
@@ -44,10 +50,11 @@ function go(view) {
   timers.forEach(clearTimeout); timers = [];
   const b = cur();
   if (b) refreshDaily(b);
-  curView = view; nav(); paintBanner();
+  curView = view; viewLoop = null; nav(); paintBanner();
   if (view === 'admin') return viewAdmin();
   if (view === 'create' || !b) return viewCreate();
   if (view === 'custom') return viewCustom();
+  if (view === 'ranking') return viewRanking();
   if (b.xp >= xpNeeded(b.level) && view !== 'arena') return viewLevelUp();
   return view === 'arena' ? viewArena() : viewCell();
 }
@@ -80,13 +87,15 @@ function viewCell() {
       <div class="card"><h3>Atributos</h3>
         <div class="stats">${statRow('hp', 'Vida', s.hp)}${statRow('str', 'Força', s.str)}${statRow('agi', 'Agilidade', s.agi)}${statRow('spd', 'Velocidade', s.spd)}</div>
         <p style="margin:12px 0 4px">Experiência <b>${b.xp}/${need}</b></p><div class="bar xp"><i style="width:${Math.min(100, (b.xp / need) * 100)}%"></i></div>
-        <div class="chips"><span class="chip">Vitórias <b>${b.victories}</b></span><span class="chip">Derrotas <b>${b.losses}</b></span><span class="chip">${ICONS.time} Lutas hoje <b>${b.fightsLeft}</b></span></div></div>
+        <div class="chips"><span class="chip">Vitórias <b>${b.victories}</b></span><span class="chip">Derrotas <b>${b.losses}</b></span><span class="chip">Ranking <b>#${rankOf(b)}</b></span><span class="chip">${ICONS.time} Lutas hoje <b>${b.fightsLeft}</b></span></div></div>
       <div class="card"><h3>Armas</h3><div class="tiles">${b.weapons.map(weaponTile).join('') || '<span class="empty-note">Só os punhos, por enquanto.</span>'}</div>
         <h3>Habilidades</h3><div class="tiles">${b.skills.map(skillTile).join('') || '<span class="empty-note">Nenhuma ainda. Suba de nível para escolher.</span>'}</div></div>
       <div class="card"><h3>Histórico</h3><div class="log">${b.log.slice(0, 30).map((l) => { const k = l.kind || l.cls; return `<div class="entry ${k}"><span class="ic">${logIcon[k] || '•'}</span><span>${esc(l.text)}</span></div>`; }).join('') || 'Sem lutas ainda.'}</div></div>
     </div></div>`;
   app.querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => go(e.dataset.go)));
-  drawFighter($('#portrait').getContext('2d'), 125, 285, b.hue, 1, 0, b, false, 0, 1.25);
+  const pc = $('#portrait').getContext('2d');
+  viewLoop = () => { pc.clearRect(0, 0, 320, 300); drawFighter(pc, 125, 285, b.hue, 1, 0, b, false, 0, 1.25); };
+  viewLoop();
   paintWeaponIcons(app);
 }
 
@@ -97,7 +106,7 @@ function viewLevelUp() {
   app.innerHTML = `<div class="card center"><div class="lvl" style="margin:0 auto 6px;width:62px;height:62px;font-size:1.8rem">${b.level + 1}</div><h2 style="margin-top:0">${esc(b.name)} subiu de nível!</h2><p>Escolha seu destino:</p>
     <div class="destiny">${ch.map((o, i) => `<button class="choice" data-i="${i}"><b>${i ? 'Direita' : 'Esquerda'}</b>${label(o)}</button>`).join('')}</div></div>`;
   app.querySelectorAll('.choice').forEach((e) => (e.onclick = () => {
-    const pick = ch[+e.dataset.i]; applyChoice(b, pick); delete b._choices;
+    const pick = ch[+e.dataset.i]; Sfx.play('levelup'); applyChoice(b, pick); delete b._choices;
     b.log.unshift({ cls: 'win', kind: 'up', text: `Nível ${b.level}: ${label(pick).replace(/<[^>]+>/g, ' — ').replace(/ — $/, '')}` }); save(); go('cell');
   }));
 }
@@ -113,8 +122,10 @@ function viewArena() {
       <div class="nameplate"><div class="lvl">${o.level}</div><h3>${esc(o.name)}</h3></div>
       <div class="tiles">${o.weapons.map(weaponTile).join('') || '<span class="empty-note">Punhos</span>'}</div>
       <button data-i="${i}" ${b.fightsLeft ? '' : 'disabled'}>Lutar!</button></div>`).join('') || '<p>Sem adversários disponíveis.</p>'}</div></div>
-    <div class="card" id="fightbox" hidden><canvas id="cv" width="640" height="320"></canvas><div class="log" id="flog" style="margin-top:10px"></div><div id="result" class="center"></div></div>`;
-  app.querySelectorAll('canvas[data-foe]').forEach((cv) => { const o = state.opponents[+cv.dataset.foe]; drawFighter(cv.getContext('2d'), 130, 250, o.hue, -1, 0, o, false, 0, 1.05); });
+    <div class="card" id="fightbox" hidden><div class="fightctl row"><button class="ghost" id="spd"></button><button class="ghost" id="skip">Pular luta</button></div><canvas id="cv" width="640" height="320"></canvas><div class="log" id="flog" style="margin-top:10px"></div><div id="result" class="center"></div></div>`;
+  const foes = [...app.querySelectorAll('canvas[data-foe]')].map((cv) => [cv.getContext('2d'), state.opponents[+cv.dataset.foe]]);
+  viewLoop = () => foes.forEach(([fc, o]) => { fc.clearRect(0, 0, 260, 260); drawFighter(fc, 130, 250, o.hue, -1, 0, o, false, 0, 1.05); });
+  viewLoop();
   paintWeaponIcons(app);
   app.querySelectorAll('button[data-i]').forEach((e) => (e.onclick = () => startFight(+e.dataset.i)));
 }
@@ -145,53 +156,104 @@ function paintArena(c) {
   c.fillStyle = sand; c.fillRect(0, 200, 640, 120);
 }
 function replay(pb, ob, res, win) {
-  const cv = $('#cv'), c = cv.getContext('2d'), logEl = $('#flog'); logEl.innerHTML = ''; $('#result').innerHTML = '';
-  const hp = { [res.a.name]: res.a.maxHp, [res.b.name]: res.b.maxHp };
-  const max = { [res.a.name]: res.a.maxHp, [res.b.name]: res.b.maxHp };
-  const side = { [res.a.name]: 0, [res.b.name]: 1 };
-  let fx = null, anim = null, hits = {};
+  const c = $('#cv').getContext('2d'), logEl = $('#flog'); logEl.innerHTML = ''; $('#result').innerHTML = '';
+  const A = res.a.name, B = res.b.name;
+  const hp = { [A]: res.a.maxHp, [B]: res.b.maxHp }, max = { [A]: res.a.maxHp, [B]: res.b.maxHp }, side = { [A]: 0, [B]: 1 };
+  let fx = null, anim = null, hits = {}, parts = [], shake = 0, over = false, skipped = false, speed = state.speed || 1;
+  const t0 = performance.now(), ease = (k) => 1 - (1 - k) ** 3;
   const msg = { evade: 'esquivou', block: 'bloqueou', hit: '', crit: 'CRÍTICO', counter: 'contra-ataca', combo: 'combo', heal: 'curou', regen: 'regenerou' };
-  const draw = () => {
-    c.clearRect(0, 0, 640, 320);
-    paintArena(c);
-    [[res.a.name, pb, 150], [res.b.name, ob, 490]].forEach(([n, br, x]) => {
-      const s = side[n], atk = anim && anim.actor === n ? Math.sin(anim.p * Math.PI) * 50 * (s ? -1 : 1) : 0;
-      const shake = hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0;
-      drawFighter(c, x + atk + shake, 270, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n] || 0);
-      c.fillStyle = '#1d130b'; c.fillRect(x - 60, 20, 120, 12); c.fillStyle = hp[n] / max[n] > 0.3 ? '#7ccf5a' : '#e0594a'; c.fillRect(x - 60, 20, 120 * Math.max(0, hp[n]) / max[n], 12);
-      c.font = 'bold 14px Acme, sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#3a2410'; c.lineJoin = 'round'; const tx = `${n} ${Math.max(0, hp[n])}/${max[n]}`; c.strokeText(tx, x, 48); c.fillStyle = '#fff'; c.fillText(tx, x, 48);
+  const setSpeed = () => { $('#spd').textContent = `Velocidade ${speed}x`; };
+  $('#spd').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; state.speed = speed; save(); setSpeed(); };
+  setSpeed(); $('#skip').hidden = false; $('#spd').hidden = false;
+  const spark = (x, y, col, n, dir) => { for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - 0.3) * 7 * dir, vy: -Math.random() * 6 - 1, life: 1, col }); };
+
+  viewLoop = (now) => {
+    const k = ease(Math.min(1, (now - t0) / (750 / speed)));
+    c.save();
+    if (shake > 0) { c.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake = Math.max(0, shake - 1.3); }
+    c.clearRect(-10, -10, 660, 340); paintArena(c);
+    [[A, pb, 150], [B, ob, 490]].forEach(([n, br, x]) => {
+      const s = side[n], slide = (1 - k) * (s ? 190 : -190);
+      const lunge = anim && anim.actor === n ? Math.sin(anim.p * Math.PI) * 50 * (s ? -1 : 1) : 0;
+      const jump = over && hp[n] > 0 ? -Math.abs(Math.sin(now / 170)) * 14 : 0;
+      hits[n] = Math.max(0, (hits[n] || 0) - 0.07);
+      drawFighter(c, x + slide + lunge + (hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0), 270 + jump, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n]);
+      c.fillStyle = '#1d130b'; c.fillRect(x - 61, 19, 122, 14); c.fillStyle = hp[n] / max[n] > 0.3 ? '#7ccf5a' : '#e0594a'; c.fillRect(x - 60, 20, 120 * Math.max(0, hp[n]) / max[n], 12);
+      c.font = 'bold 14px Acme, sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#3a2410'; c.lineJoin = 'round';
+      const tx = `${n} ${Math.max(0, hp[n])}/${max[n]}`; c.strokeText(tx, x, 50); c.fillStyle = '#fff'; c.fillText(tx, x, 50);
     });
-    if (fx) { c.font = 'bold 26px Lilita One, sans-serif'; c.lineWidth = 5; c.strokeStyle = '#3a2410'; c.strokeText(fx.text, fx.x, fx.y - fx.p * 40); c.fillStyle = fx.color; c.fillText(fx.text, fx.x, fx.y - fx.p * 40); }
+    parts = parts.filter((q) => q.life > 0);
+    parts.forEach((q) => { q.x += q.vx; q.y += q.vy; q.vy += 0.4; q.life -= 0.045; c.globalAlpha = Math.max(0, q.life); c.fillStyle = q.col; c.fillRect(q.x, q.y, 5, 5); });
+    c.globalAlpha = 1;
+    if (fx) { fx.p = Math.min(1, fx.p + 0.05 * speed); c.globalAlpha = 1 - fx.p * 0.6; c.font = `${fx.big ? 34 : 26}px Lilita One, sans-serif`; c.lineWidth = 5; c.strokeStyle = '#3a2410'; c.textAlign = 'center';
+      c.strokeText(fx.text, fx.x, fx.y - fx.p * 45); c.fillStyle = fx.color; c.fillText(fx.text, fx.x, fx.y - fx.p * 45); c.globalAlpha = 1; }
+    c.restore();
   };
-  draw();
+
+  const logLine = (s) => {
+    const wn = s.weapon && s.weapon !== 'fist' && s.weapon !== 'treat' ? WEAPON_NAMES[s.weapon] : s.weapon === 'fist' ? 'punhos' : '';
+    const line = document.createElement('div');
+    line.textContent = s.type === 'hit' || s.type === 'crit' ? `${s.actor} acerta ${s.target} (${wn}) -${s.dmg}${s.type === 'crit' ? ' CRÍTICO' : ''}` : `${s.actor}: ${msg[s.type]}${s.dmg ? ' ' + s.dmg : ''}`;
+    logEl.appendChild(line); logEl.scrollTop = logEl.scrollHeight;
+  };
+  const apply = (s) => {
+    s.applied = true; if (s.hp) Object.assign(hp, s.hp);
+    const tx = side[s.target] ? 490 : 150, dmgType = s.type === 'hit' || s.type === 'crit';
+    hits[s.target] = dmgType ? 1 : 0;
+    const col = { crit: '#ffd54a', hit: '#fff', heal: '#7ccf5a', regen: '#7ccf5a', evade: '#9cf', block: '#ddd', counter: '#f5b25d', combo: '#f5b25d' }[s.type] || '#fff';
+    fx = { text: s.dmg ? ((s.type === 'heal' || s.type === 'regen' ? '+' : '-') + s.dmg + (s.type === 'crit' ? '!' : '')) : msg[s.type] || '', x: tx, y: 175, p: 0, color: col, big: s.type === 'crit' };
+    if (dmgType) { spark(tx, 205, s.type === 'crit' ? '#ffd54a' : '#fff', s.type === 'crit' ? 18 : 9, side[s.target] ? 1 : -1); if (s.type === 'crit') shake = 14; else shake = Math.max(shake, 4); }
+    if (s.type === 'block') spark(tx, 205, '#ccd3d9', 6, side[s.target] ? -1 : 1);
+    Sfx.play(s.type === 'regen' ? 'heal' : s.type);
+    logLine(s);
+  };
+  const finish = () => {
+    over = true; anim = null; $('#skip').hidden = true; $('#spd').hidden = true; Sfx.play(win ? 'win' : 'lose');
+    $('#result').innerHTML = `<div class="verdict ${win ? 'win' : 'lose'}">${win ? 'Vitória!' : 'Derrota…'}</div><button id="cont">Continuar</button>`;
+    $('#cont').onclick = () => { Sfx.play('click'); go(pb.xp >= xpNeeded(pb.level) ? 'cell' : 'arena'); };
+  };
   const step = (idx) => {
+    if (skipped) return;
     if (idx >= res.steps.length) return finish();
     const s = res.steps[idx]; let p = 0;
     const tick = () => {
+      if (skipped) return;
       p += 0.2; anim = { actor: s.actor, p: Math.min(p, 1) };
-      if (p >= 0.5 && !s.applied) { s.applied = true; if (s.hp) Object.assign(hp, s.hp); hits[s.target] = (s.type === 'hit' || s.type === 'crit') ? 1 : 0;
-        const col = { crit: '#ffd54a', hit: '#fff', heal: '#7ccf5a', regen: '#7ccf5a', evade: '#9cf', block: '#ccc' }[s.type] || '#fff';
-        fx = { text: s.dmg ? ((s.type === 'heal' || s.type === 'regen' ? '+' : '-') + s.dmg + (s.type === 'crit' ? '!' : '')) : msg[s.type] || '', x: side[s.target] ? 490 : 150, y: 180, p: 0, color: col };
-        const wn = s.weapon && s.weapon !== 'fist' && s.weapon !== 'treat' ? WEAPON_NAMES[s.weapon] : s.weapon === 'fist' ? 'punhos' : '';
-        const line = document.createElement('div');
-        line.textContent = s.type === 'hit' || s.type === 'crit' ? `${s.actor} acerta ${s.target} (${wn}) -${s.dmg}${s.type === 'crit' ? ' CRÍTICO' : ''}` : `${s.actor}: ${msg[s.type]}${s.dmg ? ' ' + s.dmg : ''}`;
-        logEl.appendChild(line); logEl.scrollTop = logEl.scrollHeight; }
-      if (fx) fx.p = Math.min(1, fx.p + 0.15);
-      for (const k in hits) hits[k] = Math.max(0, hits[k] - 0.1);
-      draw();
-      if (p < 1.2) timers.push(setTimeout(tick, 30)); else { anim = null; timers.push(setTimeout(() => step(idx + 1), s.type === 'regen' ? 40 : 160)); }
+      if (p >= 0.5 && !s.applied) apply(s);
+      if (p < 1.2) timers.push(setTimeout(tick, 30 / speed)); else { anim = null; timers.push(setTimeout(() => step(idx + 1), (s.type === 'regen' ? 40 : 170) / speed)); }
     };
     tick();
   };
-  const finish = () => {
-    draw();
-    $('#result').innerHTML = `<div class="verdict ${win ? 'win' : 'lose'}">${win ? 'Vitória!' : 'Derrota…'}</div>
-      <button id="cont">Continuar</button>`;
-    $('#cont').onclick = () => go(pb.xp >= xpNeeded(pb.level) ? 'cell' : 'arena');
+  $('#skip').onclick = () => {
+    skipped = true; timers.forEach(clearTimeout); timers = [];
+    res.steps.forEach((s) => { if (s.hp) Object.assign(hp, s.hp); });
+    const loser = res.winner === 'player' ? B : A; hp[loser] = 0;
+    const note = document.createElement('div'); note.textContent = '(luta resumida)'; logEl.appendChild(note); logEl.scrollTop = logEl.scrollHeight;
+    fx = null; finish();
   };
-  step(0);
+  timers.push(setTimeout(() => step(0), 800 / speed));
 }
 
+// ---------- Ranking ----------
+const RIVALS = ['Gorak', 'FuryGoat', 'xUeki', 'Mazinho', 'Hadouk', 'GrosBill', 'Ratinho', 'Kaboom', 'Titan', 'Zorg', 'Pirika', 'Tchoupi', 'Bagarreur', 'Cogneur', 'Mordicus', 'Pitbull', 'Balafré', 'Colosso', 'Dentuço', 'Trovão'];
+function ensureRivals() {
+  if (state.rivals) return;
+  state.rivals = RIVALS.map((n) => { const level = ri(1, 12); return { name: n, level, xp: ri(0, level), victories: level * 2 + ri(0, 8), losses: ri(0, level * 2) }; });
+  save();
+}
+function rankingList() {
+  ensureRivals();
+  const mine = state.brutes.map((b) => ({ name: b.name, level: b.level, xp: b.xp, victories: b.victories, losses: b.losses, me: b.id === state.current, own: true }));
+  return [...state.rivals, ...mine].sort((a, b) => b.level - a.level || b.xp - a.xp || b.victories - a.victories);
+}
+function rankOf(b) { return rankingList().findIndex((r) => r.own && r.name === b.name) + 1; }
+function viewRanking() {
+  const list = rankingList();
+  app.innerHTML = `<div class="card"><h2>Ranking</h2><p>Os melhores brutos, por nível. Os rivais são fictícios e ficam só neste navegador.</p>
+    <table class="rank"><thead><tr><th>#</th><th>Bruto</th><th>Nível</th><th>V</th><th>D</th></tr></thead><tbody>
+    ${list.map((r, i) => `<tr class="${r.own ? 'own' : ''} ${r.me ? 'me' : ''}"><td><span class="pos p${i < 3 ? i + 1 : 0}">${i + 1}</span></td><td>${esc(r.name)}${r.own ? ' <small>(seu)</small>' : ''}</td><td>${r.level}</td><td>${r.victories}</td><td>${r.losses}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
 
 // ---------- Personalização ----------
 const HAIR_NAMES = ['Careca', 'Curto', 'Espetado', 'Comprido'];
@@ -208,8 +270,9 @@ function viewCustom() {
       <p><label>Cor do cabelo <input type="range" id="c-hh" min="0" max="359" value="${b.hairHue}"></label></p>
       <div class="row"><button id="c-rand" class="ghost">Aleatório</button><button id="c-save">Salvar</button></div><p id="c-msg"></p></div></div>`;
   const draft = { outfit: b.outfit ?? 0, accessory: b.accessory ?? 0, hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
-  const paint = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 232, draft.hue, 1, 0, { ...b, ...draft }, false, 0, 1.1); };
-  paint();
+  const paint = () => {};
+  viewLoop = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 232, draft.hue, 1, 0, { ...b, ...draft }, false, 0, 1.1); };
+  viewLoop();
   app.querySelectorAll('#c-skin button').forEach((e) => (e.onclick = () => { draft.skin = +e.dataset.i; paint(); }));
   $('#c-hue').oninput = (e) => { draft.hue = +e.target.value; paint(); };
   $('#c-hh').oninput = (e) => { draft.hairHue = +e.target.value; paint(); };
@@ -277,4 +340,5 @@ function viewAdmin() {
   };
 }
 
+requestAnimationFrame(frame);
 go('cell');

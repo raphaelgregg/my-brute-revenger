@@ -25,10 +25,12 @@ Depois acesse http://localhost:8000.
 1. Digite um nome (mín. 3 caracteres) e clique em **Criar**. Os atributos iniciais são sorteados.
 2. Em **Arena**, escolha um oponente e clique em **Lutar** (6 lutas por dia). O combate é automático, com replay animado.
 3. Vitória dá 2 XP e derrota 1 XP. Ao juntar XP suficiente, escolha entre duas opções de level-up (atributo, arma ou skill).
-4. Em **Célula** você vê atributos, armas, skills e histórico. **Novo bruto** cria outro personagem.
+4. Durante a luta você pode mudar a **velocidade** (1x/2x/4x) ou **pular** para o resultado. Há efeitos sonoros gerados no navegador (botão **Som** para ligar/desligar).
+5. Em **Célula** você vê atributos, armas, skills e histórico. **Novo bruto** cria outro personagem.
 
-5. **Personalizar**: troque nome, tom de pele, roupa (camiseta, armadura, colete, túnica) e sua cor, acessório (faixa, óculos, elmo com chifres), cabelo e cor do cabelo, com pré-visualização.
-6. **Admin**: edite as regras do jogo (lutas por dia, XP, oponentes, dano, etc.), reponha lutas, exclua brutos e exporte/importe o save. Não há autenticação, pois o jogo roda só no navegador.
+6. **Ranking**: veja sua posição entre brutos rivais fictícios (guardados só neste navegador).
+7. **Personalizar**: troque nome, tom de pele, roupa (camiseta, armadura, colete, túnica) e sua cor, acessório (faixa, óculos, elmo com chifres), cabelo e cor do cabelo, com pré-visualização.
+8. **Admin**: edite as regras do jogo (lutas por dia, XP, oponentes, dano, etc.), reponha lutas, exclua brutos e exporte/importe o save. Não há autenticação, pois o jogo roda só no navegador.
 
 ## Onde os dados são salvos
 Tudo fica no `localStorage` do navegador (sem servidor):
@@ -41,6 +43,7 @@ O save é por navegador e por endereço: `file://`, `localhost:8000` e outro nav
 - `index.html` — página principal
 - `src/data.js` — armas e skills extraídas do bundle do HAR
 - `src/engine.js` — brutos, level-up e simulação de combate
+- `src/audio.js` — efeitos sonoros (WebAudio)
 - `src/sprite.js` — desenho dos lutadores e das armas em canvas
 - `src/ui.js` / `src/style.css` — interface, personalização, admin e replay em canvas
 
