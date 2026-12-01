@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Acme&family=Lilita+One&display=swap');
-
 /* Paleta inspirada no visual de pergaminho do jogo original */
 :root {
   --bg: #3b3733; --bg2: #2b2825;
@@ -131,3 +129,29 @@ table.rank td, table.rank th { padding: 6px 8px; } table.rank tr.own { backgroun
 .pos { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--paper-dk); font: 400 .95rem var(--display); }
 .pos.p1 { background: #f3c93a; } .pos.p2 { background: #cfd5da; } .pos.p3 { background: #d99a5b; }
 #snd { padding: 6px 12px; font-size: .9rem; }
+
+/* ---- Acessibilidade: foco visível ---- */
+:focus-visible { outline: 3px solid var(--maroon); outline-offset: 2px; }
+.tabs button.on { color: #3a2410; text-shadow: none; }
+
+/* ---- Modo de luta e ações do jogador ---- */
+.mode { margin: 8px 0 0; } .hint { margin: 6px 0 12px; font-size: .95rem; }
+.seg { background: var(--paper-dk); color: var(--ink); text-shadow: none; border-color: var(--edge); box-shadow: 0 3px 0 var(--edge-dk); padding: 5px 14px; }
+.seg.on { background: linear-gradient(#f7bf5f, var(--orange)); color: #3a2410; border-color: var(--orange-dk); }
+.actions { margin-top: 12px; background: var(--paper-hi); border: 3px solid var(--orange-dk); border-radius: 12px; padding: 10px 12px; animation: pop .18s ease-out; }
+@keyframes pop { from { transform: scale(.97); opacity: .4; } to { transform: none; opacity: 1; } }
+.act-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.act-head b { font: 400 1.3rem var(--display); color: var(--maroon); } .act-hint { font-size: .85rem; opacity: .75; }
+.wsel { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.wbtn { width: 56px; height: 52px; padding: 2px; background: var(--paper); border: 3px solid var(--edge); color: var(--ink); text-shadow: none; box-shadow: 0 2px 0 var(--edge-dk); border-radius: 10px; display: grid; place-items: center; }
+.wbtn canvas { width: 44px; height: 44px; margin: 0; } .wbtn.on { border-color: var(--orange-dk); background: #fff3b8; box-shadow: 0 0 0 3px var(--orange); }
+.fistlbl { font: 400 .8rem var(--display); }
+.acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.act { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 8px; background: linear-gradient(#f7bf5f, var(--orange)); color: #3a2410; text-shadow: none; }
+.act b { font: 400 1.05rem var(--display); } .act small { font: 400 .78rem var(--body); opacity: .85; text-align: center; }
+.act kbd { position: absolute; top: 3px; left: 6px; font: 400 .72rem var(--display); background: rgba(255,255,255,.55); border-radius: 4px; padding: 0 5px; }
+.act[data-act=guard] { background: linear-gradient(#a9d3f2, #6fa8d6); } .act[data-act=dodge] { background: linear-gradient(#d5f0ff, #9fd2ee); }
+.act[data-act=potion] { background: linear-gradient(#9de07f, #5cb840); } .act[data-act=power] { background: linear-gradient(#f59a82, #d9583d); color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.act:disabled { filter: grayscale(.7); }
+@media (prefers-reduced-motion: reduce) { .actions { animation: none; } * { scroll-behavior: auto !important; } }
+.act small { color: inherit; }

@@ -1,16 +1,15 @@
 // Interface: criação, célula (perfil), arena e replay de combate em canvas
 const KEY = 'mybrute.v1';
 let state = load();
-function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.brutes) return s; } catch (e) { /* ignora */ }
-  return { brutes: [], current: null, opponents: [] };
+function load() { // normalizeState valida e limpa qualquer dado salvo (versões antigas, JSON corrompido)
+  try { return normalizeState(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return normalizeState(null); }
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignora */ } }
 const $ = (s) => document.querySelector(s);
 const cur = () => state.brutes.find((b) => b.id === state.current);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const app = $('#app');
-let timers = [];
+let timers = [], activeFight = null, keyHandler = null;
 
 let curView = 'cell', viewLoop = null, lastFrame = 0;
 function frame(now) { // laço único de animação (banner + tela atual), ~30 fps
@@ -20,14 +19,14 @@ function frame(now) { // laço único de animação (banner + tela atual), ~30 f
 }
 function nav() {
   const b = cur();
-  const tab = (v, label, extra = '') => `<button class="${extra} ${curView === v ? 'on' : ''}" data-go="${v}">${label}</button>`;
+  const tab = (v, label, extra = '') => `<button class="${extra} ${curView === v ? 'on' : ''}" data-go="${v}" ${curView === v ? 'aria-current="page"' : ''}>${label}</button>`;
   $('#nav').innerHTML = b
     ? tab('cell', 'Célula') + tab('arena', 'Arena') + tab('ranking', 'Ranking') + tab('custom', 'Personalizar') + tab('create', 'Novo bruto') + '<span class="sp"></span>' +
       (state.brutes.length > 1 ? `<select id="sel">${state.brutes.map((x) => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)} (nv ${x.level})</option>`).join('')}</select>` : '') + `<button class="ghost" id="snd" title="Efeitos sonoros">Som: ${Sfx.muted ? 'off' : 'on'}</button>` + tab('admin', 'Admin')
     : tab('cell', 'Jogo') + '<span class="sp"></span>' + tab('admin', 'Admin');
-  $('#nav').querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => { Sfx.play('click'); go(e.dataset.go); }));
+  $('#nav').querySelectorAll('[data-go]').forEach((e) => (e.onclick = () => { if (!leaveFightOk()) return; Sfx.play('click'); go(e.dataset.go); }));
   const snd = $('#snd'); if (snd) snd.onclick = () => { Sfx.toggle(); nav(); };
-  const sel = $('#sel'); if (sel) sel.onchange = () => { state.current = sel.value; save(); go('cell'); };
+  const sel = $('#sel'); if (sel) sel.onchange = () => { if (!leaveFightOk()) { sel.value = state.current; return; } state.current = sel.value; save(); go('cell'); };
 }
 // Banner do topo: o bruto atual à esquerda e um valentão à direita, como no original
 const MASCOT = { hue: 8, skin: 2, hair: 3, hairHue: 25, outfit: 1, accessory: 3, weapons: ['axe'] };
@@ -46,8 +45,21 @@ const ICONS = {
   spd: '<svg viewBox="0 0 24 24"><path fill="#c4a0ea" stroke="#5b3a8a" stroke-width="1.5" d="M13 2L5 13h6l-1 9 9-12h-6z"/></svg>',
   time: '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px"><circle cx="12" cy="12" r="9" fill="#fffdea" stroke="#634e33" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="#634e33" stroke-width="2" stroke-linecap="round"/></svg>',
 };
+// Luta manual que não terminou (aba trocada, página fechada) conta como derrota.
+function leaveFightOk() { return !(activeFight && !activeFight.done && activeFight.manual) || confirm('Sair no meio de uma luta manual conta como derrota. Sair mesmo?'); }
+function settlePending() {
+  let changed = false;
+  for (const b of state.brutes) if (b.pending) {
+    const p = b.pending; b.pending = null; b.losses++; b.xp += RULES.xpLoss; changed = true;
+    b.log.unshift({ cls: 'lose', kind: 'lose', text: `Fugiu da luta contra ${p.name} (nv ${p.level}) +${RULES.xpLoss} XP` }); b.log.length = Math.min(b.log.length, 50);
+  }
+  activeFight = null; if (changed) save();
+}
+window.addEventListener('beforeunload', (e) => { if (activeFight && !activeFight.done && activeFight.manual) { e.preventDefault(); e.returnValue = ''; } });
 function go(view) {
   timers.forEach(clearTimeout); timers = [];
+  if (keyHandler) { document.removeEventListener('keydown', keyHandler); keyHandler = null; }
+  settlePending(); advanceRivals();
   const b = cur();
   if (b) refreshDaily(b);
   curView = view; viewLoop = null; nav(); paintBanner();
@@ -60,10 +72,16 @@ function go(view) {
 }
 
 function viewCreate() {
+  if (state.brutes.length >= RULES.maxBrutes) {
+    app.innerHTML = `<div class="card center"><h2>Limite de brutos</h2><p>Você já tem ${state.brutes.length} bruto(s) e o limite é ${RULES.maxBrutes}. Exclua um no painel Admin para criar outro.</p></div>`;
+    return;
+  }
   app.innerHTML = `<div class="card center"><h2>Crie seu bruto</h2><p>Escolha um nome. Os atributos iniciais são sorteados.</p>
-    <div class="row" style="justify-content:center"><input id="nm" maxlength="16" placeholder="Nome do bruto"><button id="ok">Criar</button></div><p id="err" style="color:var(--bad)"></p></div>`;
-  $('#ok').onclick = () => {
-    const name = $('#nm').value.trim();
+    <form id="cf" class="row" style="justify-content:center"><input id="nm" maxlength="16" placeholder="Nome do bruto" aria-label="Nome do bruto" autocomplete="off"><button id="ok" type="submit">Criar</button></form><p id="err" style="color:var(--bad)" role="alert"></p></div>`;
+  $('#nm').focus();
+  $('#cf').onsubmit = (ev) => {
+    ev.preventDefault();
+    const name = $('#nm').value.replace(/[<>]/g, '').trim();
     if (name.length < 3) return ($('#err').textContent = 'O nome precisa de pelo menos 3 caracteres.');
     if (state.brutes.some((x) => x.name.toLowerCase() === name.toLowerCase())) return ($('#err').textContent = 'Você já tem um bruto com esse nome.');
     const b = newBrute(name); state.brutes.push(b); state.current = b.id; state.opponents = []; save(); go('cell');
@@ -73,14 +91,14 @@ function viewCreate() {
 const STAT_MAX = { hp: 160, str: 16, agi: 16, spd: 16 };
 function statRow(key, label, val) { return `<span>${ICONS[key]}</span><span>${label}</span><div class="bar ${key}"><i style="width:${Math.min(100, (val / STAT_MAX[key]) * 100)}%"></i></div><b>${val}</b>`; }
 const skillTile = (k) => `<div class="tile sk ${SKILLS[k] ? SKILLS[k].type : 'passive'}" title="${esc(skillName(k) + (SKILL_INFO[k] ? ' — ' + SKILL_INFO[k][1] : ''))}">${esc(skillName(k).split(' ').map((w) => w[0]).join('').slice(0, 2))}</div>`;
-const weaponTile = (w) => `<div class="tile" title="${esc(WEAPON_NAMES[w] || w)}"><canvas width="88" height="88" data-w="${w}"></canvas></div>`;
+const weaponTile = (w) => `<div class="tile" title="${esc(WEAPON_NAMES[w] || w)}"><canvas width="88" height="88" data-w="${w}" role="img" aria-label="${esc(WEAPON_NAMES[w] || w)}"></canvas></div>`;
 const logIcon = { win: '✓', lose: '✗', up: '▲' };
 function viewCell() {
   const b = cur(), s = stats(b), need = xpNeeded(b.level);
   app.innerHTML = `<div class="cellgrid">
     <div>
       <div class="card"><div class="nameplate"><div class="lvl" title="Nível">${b.level}</div><h2>${esc(b.name)}</h2></div>
-        <div class="stage"><canvas id="portrait" width="320" height="300"></canvas></div>
+        <div class="stage"><canvas id="portrait" width="320" height="300" role="img" aria-label="Retrato de ${esc(b.name)}"></canvas></div>
         <div class="row" style="margin-top:12px;justify-content:center"><button class="big" data-go="arena">Para a arena!</button><button class="ghost" data-go="custom">Personalizar</button></div></div>
     </div>
     <div>
@@ -112,34 +130,54 @@ function viewLevelUp() {
 }
 
 function viewArena() {
-  const b = cur();
+  const b = cur(), manual = state.manual !== false;
   if (!state.opponents.length || state.opponentsFor !== b.id + today() + b.level) {
     state.opponents = Array.from({ length: RULES.opponentsShown }, () => makeOpponent(b)); state.opponentsFor = b.id + today() + b.level; save();
   }
   app.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Arena</h2><span class="chip">${ICONS.time} Lutas restantes hoje <b>${b.fightsLeft}</b></span></div>
-    <p>Escolha um adversário. O combate é automático!</p>
-    <div class="grid">${state.opponents.map((o, i) => `<div class="foe"><canvas width="260" height="260" data-foe="${i}"></canvas>
+    <div class="mode row" role="group" aria-label="Modo de luta"><span>Modo de luta:</span>
+      <button class="seg ${manual ? 'on' : ''}" data-mode="manual" aria-pressed="${manual}">Manual</button><button class="seg ${manual ? '' : 'on'}" data-mode="auto" aria-pressed="${!manual}">Automático</button></div>
+    <p class="hint">${manual ? `Você escolhe a ação de cada turno: atacar com a arma que quiser, golpe forte, defender, esquivar ou usar a poção.${RULES.manualXpBonus ? ` Vitória no manual dá <b>+${RULES.manualXpBonus} XP</b> extra.` : ''} Sair no meio conta como derrota.` : 'O bruto luta sozinho. Escolha um adversário!'}</p>
+    <div class="grid">${state.opponents.map((o, i) => `<div class="foe"><canvas width="260" height="260" data-foe="${i}" role="img" aria-label="Adversário ${esc(o.name)}"></canvas>
       <div class="nameplate"><div class="lvl">${o.level}</div><h3>${esc(o.name)}</h3></div>
       <div class="tiles">${o.weapons.map(weaponTile).join('') || '<span class="empty-note">Punhos</span>'}</div>
       <button data-i="${i}" ${b.fightsLeft ? '' : 'disabled'}>Lutar!</button></div>`).join('') || '<p>Sem adversários disponíveis.</p>'}</div></div>
-    <div class="card" id="fightbox" hidden><div class="fightctl row"><button class="ghost" id="spd"></button><button class="ghost" id="skip">Pular luta</button></div><canvas id="cv" width="640" height="320"></canvas><div class="log" id="flog" style="margin-top:10px"></div><div id="result" class="center"></div></div>`;
+    <div class="card" id="fightbox" hidden>
+      <div class="fightctl row"><button class="ghost" id="auto">Passar para automático</button><button class="ghost" id="spd"></button><button class="ghost" id="skip">Pular luta</button></div>
+      <canvas id="cv" width="640" height="320" role="img" aria-label="Arena de combate"></canvas>
+      <div id="actions" class="actions" hidden></div>
+      <div class="log" id="flog" role="log" aria-live="polite" style="margin-top:10px"></div><div id="result" class="center"></div></div>`;
   const foes = [...app.querySelectorAll('canvas[data-foe]')].map((cv) => [cv.getContext('2d'), state.opponents[+cv.dataset.foe]]);
   viewLoop = () => foes.forEach(([fc, o]) => { fc.clearRect(0, 0, 260, 260); drawFighter(fc, 130, 250, o.hue, -1, 0, o, false, 0, 1.05); });
   viewLoop();
   paintWeaponIcons(app);
+  app.querySelectorAll('[data-mode]').forEach((e) => (e.onclick = () => { state.manual = e.dataset.mode === 'manual'; save(); viewArena(); }));
   app.querySelectorAll('button[data-i]').forEach((e) => (e.onclick = () => startFight(+e.dataset.i)));
 }
 
+// Resultado de uma luta: XP, contadores e histórico (o histórico guarda só as 50 últimas entradas).
+function settleFight(b, o, win, manual) {
+  b.pending = null;
+  const gain = (win ? RULES.xpWin : RULES.xpLoss) + (win && manual ? RULES.manualXpBonus : 0);
+  b.xp += gain; win ? b.victories++ : b.losses++;
+  b.log.unshift({ cls: win ? 'win' : 'lose', kind: win ? 'win' : 'lose', text: `${win ? 'Vitória' : 'Derrota'} contra ${o.name} (nv ${o.level}) +${gain} XP${manual ? ' (manual)' : ''}` });
+  b.log.length = Math.min(b.log.length, 50);
+  save(); return gain;
+}
 function startFight(i) {
   const b = cur(), o = state.opponents[i];
-  b.fightsLeft--; state.opponents.splice(i, 1);
-  const res = simulate(b, o), win = res.winner === 'player';
-  const gain = win ? RULES.xpWin : RULES.xpLoss; b.xp += gain; win ? b.victories++ : b.losses++;
-  b.log.unshift({ cls: win ? 'win' : 'lose', kind: win ? 'win' : 'lose', text: `${win ? 'Vitória' : 'Derrota'} contra ${o.name} (nv ${o.level}) +${gain} XP` });
+  if (!b || !o || b.fightsLeft <= 0 || (activeFight && !activeFight.done)) return;
+  const manual = state.manual !== false;
+  b.fightsLeft--; state.opponents.splice(i, 1, makeOpponent(b)); // o adversário lutado é substituído por um novo
+  const F = createFight(b, o, { manual });
+  activeFight = { brute: b, F, done: false, manual, gain: 0 };
+  if (manual) b.pending = { name: o.name, level: o.level }; // só vira resultado no fim da luta
+  const first = F.run(); // automático: a luta inteira; manual: até o primeiro turno do jogador
+  if (!manual) activeFight.gain = settleFight(b, o, F.winner === 'A', false);
   save();
-  app.querySelectorAll('button[data-i]').forEach((e) => (e.disabled = true));
+  app.querySelectorAll('button[data-i], [data-mode]').forEach((e) => (e.disabled = true));
   $('#fightbox').hidden = false; $('#fightbox').scrollIntoView({ behavior: 'smooth' });
-  replay(b, o, res, win);
+  replay(b, o, F, first);
 }
 
 // Cenário da luta: céu, plateia, muro de pedra e areia
@@ -155,16 +193,27 @@ function paintArena(c) {
   const sand = c.createLinearGradient(0, 200, 0, 320); sand.addColorStop(0, '#dcc08a'); sand.addColorStop(1, '#c4a265');
   c.fillStyle = sand; c.fillRect(0, 200, 640, 120);
 }
-function replay(pb, ob, res, win) {
+let selWeapon = null;
+function drawBuff(c, kind, x, y) { // ícone de guarda (escudo) ou esquiva (vento) ao lado da barra de vida
+  c.save(); c.translate(x, y); c.lineWidth = 2.5; c.strokeStyle = '#3a2410'; c.lineJoin = 'round';
+  if (kind === 'guard') { c.beginPath(); c.moveTo(-10, -9); c.lineTo(10, -9); c.lineTo(10, 1); c.quadraticCurveTo(10, 10, 0, 14); c.quadraticCurveTo(-10, 10, -10, 1); c.closePath(); c.fillStyle = '#8cc3ee'; c.fill(); c.stroke(); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(-6, -6, 4, 12); }
+  else { c.lineCap = 'round'; c.strokeStyle = '#3a2410'; c.lineWidth = 5; [[-8, -6], [-2, 0], [-8, 6]].forEach(([ox, oy]) => { c.beginPath(); c.moveTo(ox, oy); c.quadraticCurveTo(ox + 12, oy - 6, ox + 18, oy); c.stroke(); }); c.strokeStyle = '#c7ecff'; c.lineWidth = 2.5; [[-8, -6], [-2, 0], [-8, 6]].forEach(([ox, oy]) => { c.beginPath(); c.moveTo(ox, oy); c.quadraticCurveTo(ox + 12, oy - 6, ox + 18, oy); c.stroke(); }); }
+  c.restore();
+}
+const SHORT = { power: `+${Math.round((COMBAT.powerMult - 1) * 100)}% dano`, guard: `-${Math.round((1 - COMBAT.guardDamage) * 100)}% dano recebido`, dodge: `+${Math.round(COMBAT.dodgeBonus * 100)}% esquiva`, potion: `+${Math.round(COMBAT.potionHeal * 100)}% vida` };
+const ACTION_KEYS = ['attack', 'power', 'guard', 'dodge', 'potion'];
+
+function replay(pb, ob, F, firstSteps) {
   const c = $('#cv').getContext('2d'), logEl = $('#flog'); logEl.innerHTML = ''; $('#result').innerHTML = '';
-  const A = res.a.name, B = res.b.name;
-  const hp = { [A]: res.a.maxHp, [B]: res.b.maxHp }, max = { [A]: res.a.maxHp, [B]: res.b.maxHp }, side = { [A]: 0, [B]: 1 };
-  let fx = null, anim = null, hits = {}, parts = [], shake = 0, over = false, skipped = false, speed = state.speed || 1;
+  const A = F.A.name, B = F.B.name, manual = activeFight.manual;
+  const hp = { [A]: F.A.maxHp, [B]: F.B.maxHp }, max = { [A]: F.A.maxHp, [B]: F.B.maxHp }, side = { [A]: 0, [B]: 1 };
+  let fx = null, anim = null, hits = {}, dodges = {}, buffs = {}, parts = [], shake = 0, over = false, skipped = false, ended = false, waiting = false, speed = state.speed || 1;
+  let queue = [...firstSteps];
   const t0 = performance.now(), ease = (k) => 1 - (1 - k) ** 3;
-  const msg = { evade: 'esquivou', block: 'bloqueou', hit: '', crit: 'CRÍTICO', counter: 'contra-ataca', combo: 'combo', heal: 'curou', regen: 'regenerou' };
+  const msg = { evade: 'esquivou', block: 'bloqueou', hit: '', crit: 'CRÍTICO', counter: 'contra-ataca', combo: 'combo', heal: 'curou', regen: 'regenerou', guard: 'em guarda', dodge: 'prepara esquiva' };
   const setSpeed = () => { $('#spd').textContent = `Velocidade ${speed}x`; };
   $('#spd').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; state.speed = speed; save(); setSpeed(); };
-  setSpeed(); $('#skip').hidden = false; $('#spd').hidden = false;
+  setSpeed(); ['#skip', '#spd'].forEach((s) => { $(s).hidden = false; }); $('#auto').hidden = !manual; $('#actions').hidden = true;
   const spark = (x, y, col, n, dir) => { for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - 0.3) * 7 * dir, vy: -Math.random() * 6 - 1, life: 1, col }); };
 
   viewLoop = (now) => {
@@ -176,11 +225,13 @@ function replay(pb, ob, res, win) {
       const s = side[n], slide = (1 - k) * (s ? 190 : -190);
       const lunge = anim && anim.actor === n ? Math.sin(anim.p * Math.PI) * 50 * (s ? -1 : 1) : 0;
       const jump = over && hp[n] > 0 ? -Math.abs(Math.sin(now / 170)) * 14 : 0;
-      hits[n] = Math.max(0, (hits[n] || 0) - 0.07);
-      drawFighter(c, x + slide + lunge + (hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0), 270 + jump, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n]);
+      hits[n] = Math.max(0, (hits[n] || 0) - 0.07); dodges[n] = Math.max(0, (dodges[n] || 0) - 0.09);
+      const side_ = dodges[n] ? Math.sin(dodges[n] * Math.PI) * 38 * (s ? 1 : -1) : 0;
+      drawFighter(c, x + slide + lunge + side_ + (hits[n] ? (Math.random() - 0.5) * 8 * hits[n] : 0), 270 + jump, br.hue, s ? -1 : 1, anim && anim.actor === n ? anim.p : 0, br, hp[n] <= 0, hits[n]);
       c.fillStyle = '#1d130b'; c.fillRect(x - 61, 19, 122, 14); c.fillStyle = hp[n] / max[n] > 0.3 ? '#7ccf5a' : '#e0594a'; c.fillRect(x - 60, 20, 120 * Math.max(0, hp[n]) / max[n], 12);
       c.font = 'bold 14px Acme, sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#3a2410'; c.lineJoin = 'round';
       const tx = `${n} ${Math.max(0, hp[n])}/${max[n]}`; c.strokeText(tx, x, 50); c.fillStyle = '#fff'; c.fillText(tx, x, 50);
+      if (buffs[n] && hp[n] > 0) drawBuff(c, buffs[n], x + 80, 27);
     });
     parts = parts.filter((q) => q.life > 0);
     parts.forEach((q) => { q.x += q.vx; q.y += q.vy; q.vy += 0.4; q.life -= 0.045; c.globalAlpha = Math.max(0, q.life); c.fillStyle = q.col; c.fillRect(q.x, q.y, 5, 5); });
@@ -191,55 +242,113 @@ function replay(pb, ob, res, win) {
   };
 
   const logLine = (s) => {
-    const wn = s.weapon && s.weapon !== 'fist' && s.weapon !== 'treat' ? WEAPON_NAMES[s.weapon] : s.weapon === 'fist' ? 'punhos' : '';
-    const line = document.createElement('div');
-    line.textContent = s.type === 'hit' || s.type === 'crit' ? `${s.actor} acerta ${s.target} (${wn}) -${s.dmg}${s.type === 'crit' ? ' CRÍTICO' : ''}` : `${s.actor}: ${msg[s.type]}${s.dmg ? ' ' + s.dmg : ''}`;
-    logEl.appendChild(line); logEl.scrollTop = logEl.scrollHeight;
+    const wn = s.weapon && !['fist', 'treat', 'potion'].includes(s.weapon) ? WEAPON_NAMES[s.weapon] : s.weapon === 'fist' ? 'punhos' : '';
+    const line = document.createElement('div'); let t;
+    if (s.type === 'hit' || s.type === 'crit') t = `${s.actor} acerta ${s.target} (${wn}) -${s.dmg}${s.power ? ' · golpe forte' : ''}${s.guarded ? ' · defendido' : ''}${s.type === 'crit' ? ' · CRÍTICO' : ''}`;
+    else if (s.type === 'guard') t = `${s.actor} assume a guarda`;
+    else if (s.type === 'dodge') t = `${s.actor} se prepara para esquivar`;
+    else if (s.type === 'heal' && s.weapon === 'potion') t = `${s.actor} usa uma poção +${s.dmg}`;
+    else if (s.type === 'block' || s.type === 'evade') t = `${s.actor} ataca${s.power ? ' (golpe forte)' : ''}: ${s.target} ${msg[s.type]}`;
+    else t = `${s.actor}: ${msg[s.type]}${s.dmg ? ' ' + s.dmg : ''}`;
+    line.textContent = t; logEl.appendChild(line); logEl.scrollTop = logEl.scrollHeight;
   };
   const apply = (s) => {
     s.applied = true; if (s.hp) Object.assign(hp, s.hp);
-    const tx = side[s.target] ? 490 : 150, dmgType = s.type === 'hit' || s.type === 'crit';
-    hits[s.target] = dmgType ? 1 : 0;
-    const col = { crit: '#ffd54a', hit: '#fff', heal: '#7ccf5a', regen: '#7ccf5a', evade: '#9cf', block: '#ddd', counter: '#f5b25d', combo: '#f5b25d' }[s.type] || '#fff';
-    fx = { text: s.dmg ? ((s.type === 'heal' || s.type === 'regen' ? '+' : '-') + s.dmg + (s.type === 'crit' ? '!' : '')) : msg[s.type] || '', x: tx, y: 175, p: 0, color: col, big: s.type === 'crit' };
-    if (dmgType) { spark(tx, 205, s.type === 'crit' ? '#ffd54a' : '#fff', s.type === 'crit' ? 18 : 9, side[s.target] ? 1 : -1); if (s.type === 'crit') shake = 14; else shake = Math.max(shake, 4); }
+    const tx = side[s.target] ? 490 : 150, dmgType = s.type === 'hit' || s.type === 'crit', incoming = ['hit', 'crit', 'block', 'evade'].includes(s.type);
+    if (s.type === 'guard' || s.type === 'dodge') buffs[s.actor] = s.type;
+    if (incoming) delete buffs[s.target]; // o golpe recebido consome a guarda/esquiva
+    hits[s.target] = dmgType ? 1 : 0; if (s.type === 'evade') dodges[s.target] = 1;
+    const col = { crit: '#ffd54a', hit: '#fff', heal: '#7ccf5a', regen: '#7ccf5a', evade: '#9cf', block: '#ddd', counter: '#f5b25d', combo: '#f5b25d', guard: '#8cc3ee', dodge: '#c7ecff' }[s.type] || '#fff';
+    const label = s.dmg ? ((s.type === 'heal' || s.type === 'regen' ? '+' : '-') + s.dmg + (s.type === 'crit' ? '!' : '')) : (s.type === 'guard' ? 'GUARDA' : s.type === 'dodge' ? 'ESQUIVA' : msg[s.type] || '');
+    fx = { text: s.power && dmgType ? `FORTE ${label}` : label, x: tx, y: 175, p: 0, color: col, big: s.type === 'crit' || (s.power && dmgType) };
+    if (dmgType) { spark(tx, 205, s.type === 'crit' ? '#ffd54a' : '#fff', s.type === 'crit' || s.power ? 18 : 9, side[s.target] ? 1 : -1); shake = s.type === 'crit' || s.power ? 14 : Math.max(shake, 4); }
     if (s.type === 'block') spark(tx, 205, '#ccd3d9', 6, side[s.target] ? -1 : 1);
-    Sfx.play(s.type === 'regen' ? 'heal' : s.type);
+    if (s.type === 'guard') spark(tx, 200, '#8cc3ee', 8, 1);
+    Sfx.play(s.type === 'regen' ? 'heal' : s.type === 'guard' ? 'block' : s.type === 'dodge' ? 'evade' : s.type);
     logLine(s);
   };
-  const finish = () => {
-    over = true; anim = null; $('#skip').hidden = true; $('#spd').hidden = true; Sfx.play(win ? 'win' : 'lose');
-    $('#result').innerHTML = `<div class="verdict ${win ? 'win' : 'lose'}">${win ? 'Vitória!' : 'Derrota…'}</div><button id="cont">Continuar</button>`;
-    $('#cont').onclick = () => { Sfx.play('click'); go(pb.xp >= xpNeeded(pb.level) ? 'cell' : 'arena'); };
+
+  // ---- Barra de ações (modo manual) ----
+  const hideActions = () => { waiting = false; $('#actions').hidden = true; };
+  const choose = (type) => {
+    if (!waiting || ended || skipped || actionBlocked(F, type)) return;
+    hideActions(); Sfx.play('click');
+    queue.push(...F.run({ type, weapon: selWeapon })); pump();
   };
-  const step = (idx) => {
-    if (skipped) return;
-    if (idx >= res.steps.length) return finish();
-    const s = res.steps[idx]; let p = 0;
+  const showActions = () => {
+    waiting = true;
+    const el = $('#actions'), ws = [...pb.weapons, 'fist'];
+    if (!ws.includes(selWeapon)) selWeapon = ws[0];
+    const wname = (w) => (w === 'fist' ? 'Punhos' : WEAPON_NAMES[w] || w);
+    el.hidden = false;
+    el.innerHTML = `<div class="act-head"><b>Sua vez!</b><span class="act-hint">Teclas 1–5 escolhem a ação${ws.length > 1 ? ' · W troca de arma' : ''}</span></div>
+      <div class="wsel" role="radiogroup" aria-label="Arma do ataque">${ws.map((w) => `<button type="button" class="wbtn ${w === selWeapon ? 'on' : ''}" data-wk="${w}" role="radio" aria-checked="${w === selWeapon}" title="${esc(wname(w))}">${w === 'fist' ? '<span class="fistlbl">Punhos</span>' : `<canvas width="88" height="88" data-w="${w}"></canvas>`}</button>`).join('')}</div>
+      <div class="acts">${ACTION_KEYS.map((t, i) => { const why = actionBlocked(F, t); return `<button type="button" class="act" data-act="${t}" ${why ? 'disabled' : ''} title="${esc(ACTIONS[t].desc)}"><kbd>${i + 1}</kbd><b>${ACTIONS[t].label}</b><small>${esc(why || (t === 'attack' ? wname(selWeapon) : SHORT[t]))}</small></button>`; }).join('')}</div>`;
+    paintWeaponIcons(el);
+    el.querySelectorAll('.wbtn').forEach((e) => (e.onclick = () => { selWeapon = e.dataset.wk; showActions(); }));
+    el.querySelectorAll('.act').forEach((e) => (e.onclick = () => choose(e.dataset.act)));
+    const first = el.querySelector('.act:not([disabled])'); if (first) first.focus({ preventScroll: true });
+  };
+  keyHandler = (e) => {
+    if (!waiting || e.ctrlKey || e.metaKey || e.altKey || (e.target && e.target.matches && e.target.matches('input,textarea,select'))) return;
+    const i = '12345'.indexOf(e.key);
+    if (i >= 0) { e.preventDefault(); choose(ACTION_KEYS[i]); }
+    else if (e.key === 'w' || e.key === 'W') { const ws = [...pb.weapons, 'fist']; selWeapon = ws[(ws.indexOf(selWeapon) + 1) % ws.length]; showActions(); }
+  };
+  document.addEventListener('keydown', keyHandler);
+
+  const finish = () => {
+    if (ended) return; ended = true; over = true; anim = null; hideActions(); ['#skip', '#spd', '#auto'].forEach((s) => { $(s).hidden = true; });
+    const win = F.winner === 'A';
+    if (activeFight.manual) activeFight.gain = settleFight(pb, ob, win, true); // manual: só agora vira resultado
+    activeFight.done = true; Sfx.play(win ? 'win' : 'lose');
+    $('#result').innerHTML = `<div class="verdict ${win ? 'win' : 'lose'}">${win ? 'Vitória!' : 'Derrota…'}</div><p>+${activeFight.gain} XP</p><button id="cont">Continuar</button>`;
+    $('#cont').onclick = () => { Sfx.play('click'); go(pb.xp >= xpNeeded(pb.level) ? 'cell' : 'arena'); };
+    $('#cont').focus({ preventScroll: true });
+  };
+  const pump = () => {
+    if (skipped || ended) return;
+    if (queue.length) return play(queue.shift());
+    if (F.over) return finish();
+    if (F.awaiting()) return showActions();
+    queue.push(...F.run()); // jogador passou para o automático no meio da luta
+    if (queue.length) pump(); else finish();
+  };
+  const play = (s) => {
+    let p = 0; const self = s.actor === s.target; // ações sobre si mesmo (guarda, poção…) não "avançam" no adversário
     const tick = () => {
       if (skipped) return;
-      p += 0.2; anim = { actor: s.actor, p: Math.min(p, 1) };
+      p += 0.2; anim = self ? null : { actor: s.actor, p: Math.min(p, 1) };
       if (p >= 0.5 && !s.applied) apply(s);
-      if (p < 1.2) timers.push(setTimeout(tick, 30 / speed)); else { anim = null; timers.push(setTimeout(() => step(idx + 1), (s.type === 'regen' ? 40 : 170) / speed)); }
+      if (p < 1.2) timers.push(setTimeout(tick, 30 / speed)); else { anim = null; timers.push(setTimeout(pump, (s.type === 'regen' ? 40 : 170) / speed)); }
     };
     tick();
   };
+  $('#auto').onclick = () => { activeFight.manual = false; $('#auto').hidden = true; if (waiting) { hideActions(); pump(); } F.manual = false; };
   $('#skip').onclick = () => {
-    skipped = true; timers.forEach(clearTimeout); timers = [];
-    res.steps.forEach((s) => { if (s.hp) Object.assign(hp, s.hp); });
-    const loser = res.winner === 'player' ? B : A; hp[loser] = 0;
+    if (ended) return;
+    skipped = true; timers.forEach(clearTimeout); timers = []; hideActions(); activeFight.manual = false;
+    [...queue, ...F.runToEnd()].forEach((s) => { if (s.hp) Object.assign(hp, s.hp); }); queue = []; buffs = {};
     const note = document.createElement('div'); note.textContent = '(luta resumida)'; logEl.appendChild(note); logEl.scrollTop = logEl.scrollHeight;
     fx = null; finish();
   };
-  timers.push(setTimeout(() => step(0), 800 / speed));
+  timers.push(setTimeout(pump, 800 / speed));
 }
 
 // ---------- Ranking ----------
 const RIVALS = ['Gorak', 'FuryGoat', 'xUeki', 'Mazinho', 'Hadouk', 'GrosBill', 'Ratinho', 'Kaboom', 'Titan', 'Zorg', 'Pirika', 'Tchoupi', 'Bagarreur', 'Cogneur', 'Mordicus', 'Pitbull', 'Balafré', 'Colosso', 'Dentuço', 'Trovão'];
 function ensureRivals() {
-  if (state.rivals) return;
+  if (state.rivals && state.rivals.length) return;
   state.rivals = RIVALS.map((n) => { const level = ri(1, 12); return { name: n, level, xp: ri(0, level), victories: level * 2 + ri(0, 8), losses: ri(0, level * 2) }; });
   save();
+}
+// Os rivais evoluem a cada dia (até 30 dias de atraso), para o ranking não ficar parado.
+function advanceRivals() {
+  ensureRivals(); const t = today();
+  if (state.rivalsDay === t) return;
+  const days = state.rivalsDay ? Math.min(30, Math.max(1, Math.round((Date.parse(t) - Date.parse(state.rivalsDay)) / 864e5) || 1)) : 0;
+  for (let d = 0; d < days; d++) state.rivals.forEach((r) => { r.victories += ri(0, 4); r.losses += ri(0, 3); if (Math.random() < 0.15 && r.level < 40) r.level++; });
+  state.rivalsDay = t; save();
 }
 function rankingList() {
   ensureRivals();
@@ -258,7 +367,7 @@ function viewRanking() {
 // ---------- Personalização ----------
 function viewCustom() {
   const b = cur();
-  app.innerHTML = `<div class="grid"><div class="card center"><canvas id="pv" width="300" height="240" style="max-width:300px"></canvas></div>
+  app.innerHTML = `<div class="grid"><div class="card center"><canvas id="pv" width="300" height="240" style="max-width:300px" role="img" aria-label="Pré-visualização do bruto"></canvas></div>
     <div class="card"><h2 style="margin-top:0">Personalizar ${esc(b.name)}</h2>
       <p><label>Nome <input id="c-name" maxlength="16" value="${esc(b.name)}"></label></p>
       <p>Tom de pele<br><span id="c-skin" class="row">${SKIN_TONES.map((c, i) => `<button class="swatch" data-i="${i}" style="background:${c}" aria-label="Tom ${i + 1}"></button>`).join('')}</span></p>
@@ -269,18 +378,17 @@ function viewCustom() {
       <p><label>Cor do cabelo <input type="range" id="c-hh" min="0" max="359" value="${b.hairHue}"></label></p>
       <div class="row"><button id="c-rand" class="ghost">Aleatório</button><button id="c-save">Salvar</button></div><p id="c-msg"></p></div></div>`;
   const draft = { outfit: b.outfit ?? 0, accessory: b.accessory ?? 0, hue: b.hue, skin: b.skin ?? 0, hair: b.hair ?? 1, hairHue: b.hairHue ?? 30 };
-  const paint = () => {};
   viewLoop = () => { const c = $('#pv').getContext('2d'); c.clearRect(0, 0, 300, 240); drawFighter(c, 150, 232, draft.hue, 1, 0, { ...b, ...draft }, false, 0, 1.1); };
   viewLoop();
-  app.querySelectorAll('#c-skin button').forEach((e) => (e.onclick = () => { draft.skin = +e.dataset.i; paint(); }));
-  $('#c-hue').oninput = (e) => { draft.hue = +e.target.value; paint(); };
-  $('#c-hh').oninput = (e) => { draft.hairHue = +e.target.value; paint(); };
-  $('#c-outfit').onchange = (e) => { draft.outfit = +e.target.value; paint(); };
-  $('#c-acc').onchange = (e) => { draft.accessory = +e.target.value; paint(); };
-  $('#c-hair').onchange = (e) => { draft.hair = +e.target.value; paint(); };
+  app.querySelectorAll('#c-skin button').forEach((e) => (e.onclick = () => { draft.skin = +e.dataset.i; }));
+  $('#c-hue').oninput = (e) => { draft.hue = +e.target.value; };
+  $('#c-hh').oninput = (e) => { draft.hairHue = +e.target.value; };
+  $('#c-outfit').onchange = (e) => { draft.outfit = +e.target.value; };
+  $('#c-acc').onchange = (e) => { draft.accessory = +e.target.value; };
+  $('#c-hair').onchange = (e) => { draft.hair = +e.target.value; };
   $('#c-rand').onclick = () => {
     draft.hue = ri(0, 359); draft.skin = ri(0, SKIN_TONES.length - 1); draft.hair = ri(0, HAIR_STYLES.length - 1); draft.hairHue = ri(0, 359); draft.outfit = ri(0, OUTFITS.length - 1); draft.accessory = ri(0, ACCESSORIES.length - 1);
-    $('#c-outfit').value = draft.outfit; $('#c-acc').value = draft.accessory; $('#c-hue').value = draft.hue; $('#c-hh').value = draft.hairHue; $('#c-hair').value = draft.hair; paint();
+    $('#c-outfit').value = draft.outfit; $('#c-acc').value = draft.accessory; $('#c-hue').value = draft.hue; $('#c-hh').value = draft.hairHue; $('#c-hair').value = draft.hair;
   };
   $('#c-save').onclick = () => {
     const name = $('#c-name').value.trim();
@@ -291,16 +399,10 @@ function viewCustom() {
 }
 
 // ---------- Admin ----------
-const RULE_LABELS = {
-  fightsPerDay: ['Lutas por dia', 0, 100, 1], xpWin: ['XP por vitória', 0, 50, 1], xpLoss: ['XP por derrota', 0, 50, 1],
-  xpBase: ['XP base p/ subir de nível', 0, 50, 1], xpPerLevel: ['XP extra por nível', 0, 20, 1],
-  opponentsShown: ['Oponentes na arena', 1, 12, 1], opponentLevelRange: ['Variação de nível do oponente (±)', 0, 10, 1],
-  maxWeapons: ['Máximo de armas', 0, 26, 1], damageMultiplier: ['Multiplicador de dano', 0.1, 5, 0.1], startBonusPoints: ['Pontos extras na criação', 0, 20, 1],
-};
 function viewAdmin() {
   app.innerHTML = `<div class="card"><h2 style="margin-top:0">Painel Admin — regras do jogo</h2>
     <p class="note">Aviso: o jogo roda só no navegador, então este painel não tem autenticação real: qualquer pessoa com acesso à página pode abri-lo. As regras valem para este navegador.</p>
-    <form id="rules" class="rules">${Object.entries(RULE_LABELS).map(([k, [l, mn, mx, st]]) => `<label>${l}<input type="number" name="${k}" min="${mn}" max="${mx}" step="${st}" value="${RULES[k]}"></label>`).join('')}</form>
+    <form id="rules" class="rules">${Object.entries(RULE_META).map(([k, [l, mn, mx, st, int]]) => `<label>${l}<input type="number" name="${k}" min="${mn}" max="${mx}" step="${int ? 1 : st}" value="${RULES[k]}"></label>`).join('')}</form>
     <div class="row"><button id="r-save">Salvar regras</button><button id="r-reset" class="ghost">Restaurar padrão</button><span id="r-msg"></span></div></div>
     <div class="card"><h3 style="margin-top:0">Brutos</h3>
     ${state.brutes.length ? `<table><thead><tr><th>Nome</th><th>Nv</th><th>V/D</th><th>Lutas</th><th></th></tr></thead><tbody>${state.brutes.map((b) => `<tr><td>${esc(b.name)}</td><td>${b.level}</td><td>${b.victories}/${b.losses}</td><td>${b.fightsLeft}</td>
@@ -310,9 +412,9 @@ function viewAdmin() {
   const msg = (t) => { $('#r-msg').textContent = t; };
   $('#r-save').onclick = () => {
     const f = new FormData($('#rules')), r = {};
-    for (const [k, [l, mn, mx]] of Object.entries(RULE_LABELS)) {
-      const v = parseFloat(f.get(k));
-      if (!Number.isFinite(v) || v < mn || v > mx) return msg(`Valor inválido em "${l}" (${mn} a ${mx}).`);
+    for (const [k, [l, mn, mx, , int]] of Object.entries(RULE_META)) {
+      const v = Number(f.get(k));
+      if (f.get(k) === '' || !Number.isFinite(v) || v < mn || v > mx || (int && !Number.isInteger(v))) return msg(`Valor inválido em "${l}" (${int ? 'inteiro de' : ''} ${mn} a ${mx}).`);
       r[k] = v;
     }
     saveRules(r); msg('Regras salvas.');
@@ -332,9 +434,10 @@ function viewAdmin() {
   };
   $('#imp').onchange = async (e) => {
     try {
-      const d = JSON.parse(await e.target.files[0].text());
-      if (!d.state || !Array.isArray(d.state.brutes)) throw new Error('formato');
-      state = d.state; if (d.rules) saveRules(d.rules); save(); nav(); viewAdmin(); msg('Save importado.');
+      const f = e.target.files[0]; if (!f || f.size > 2e6) throw new Error('tamanho');
+      const d = JSON.parse(await f.text());
+      if (!d || !d.state || !Array.isArray(d.state.brutes)) throw new Error('formato');
+      state = normalizeState(d.state); if (d.rules) saveRules(d.rules); save(); nav(); viewAdmin(); msg(`Save importado (${state.brutes.length} bruto(s)).`);
     } catch (err) { msg('Arquivo inválido.'); }
   };
 }
